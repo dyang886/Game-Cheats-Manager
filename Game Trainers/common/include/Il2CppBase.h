@@ -2,6 +2,7 @@
 
 #include "TrainerBase.h"
 #include <psapi.h>
+#include <type_traits>
 
 class Il2CppBase : public TrainerBase
 {
@@ -28,6 +29,34 @@ public:
     virtual ~Il2CppBase()
     {
         unloadDll();
+    }
+
+    /// The injected DLL and the response channel belong to the game process that just went away, so
+    /// a restarted game has to be injected again. Without this, initializeDllInjection() still reports
+    /// success and the next call starts a thread at an address that is not mapped in the new process.
+    void cleanUp() override
+    {
+        TrainerBase::cleanUp();
+
+        hInjectedDll = NULL;
+        remoteModuleBase = 0;
+        remoteArgMemory = nullptr; // freed with the process it was allocated in
+
+        if (responseBuffer)
+        {
+            UnmapViewOfFile(responseBuffer);
+            responseBuffer = nullptr;
+        }
+        if (hResponseMapFile)
+        {
+            CloseHandle(hResponseMapFile);
+            hResponseMapFile = NULL;
+        }
+        if (hResponseEvent)
+        {
+            CloseHandle(hResponseEvent);
+            hResponseEvent = NULL;
+        }
     }
 
     // Extract DLL from resources to a temp file with unique name per trainer
@@ -384,6 +413,21 @@ public:
     /** Invoke an exported function and wait for a string response from the DLL */
     std::string invokeMethodReturn(const char *functionName)
     {
+        return invokeForResponse(functionName, nullptr, 0);
+    }
+
+    /** As above, with a copy of args handed to the exported function as its thread parameter. The
+     *  copy lives in the game only for the duration of the call, so the export reads it before it
+     *  returns. */
+    template <typename T>
+    std::string invokeMethodReturn(const char *functionName, const T &args)
+    {
+        static_assert(std::is_trivially_copyable_v<T>, "arguments are copied into the game byte for byte");
+        return invokeForResponse(functionName, &args, sizeof(T));
+    }
+
+    std::string invokeForResponse(const char *functionName, const void *args, size_t argsSize)
+    {
         if (!hInjectedDll)
         {
             std::cerr << "[!] DLL not injected.\n";
@@ -410,25 +454,49 @@ public:
         // Calculate remote function address
         uintptr_t remoteFuncAddr = remoteModuleBase + offset;
 
-        // Create remote thread to execute function (no arguments needed for response functions)
+        LPVOID remoteArgs = nullptr;
+        if (args && argsSize > 0)
+        {
+            remoteArgs = VirtualAllocEx(hProcess, nullptr, argsSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (!remoteArgs)
+            {
+                std::cerr << "[!] Failed to allocate memory in target process.\n";
+                return "";
+            }
+            if (!WriteProcessMemory(hProcess, remoteArgs, args, argsSize, nullptr))
+            {
+                std::cerr << "[!] Failed to write arguments to remote process.\n";
+                VirtualFreeEx(hProcess, remoteArgs, 0, MEM_RELEASE);
+                return "";
+            }
+        }
+
+        // A reply left over from a call that already gave up waiting must not answer this one.
+        ResetEvent(hResponseEvent);
+
         HANDLE hThread = CreateRemoteThread(
             hProcess,
             nullptr,
             0,
             (LPTHREAD_START_ROUTINE)remoteFuncAddr,
-            nullptr,
+            remoteArgs,
             0,
             nullptr);
 
         if (!hThread)
         {
             std::cerr << "[!] Failed to create remote thread.\n";
+            if (remoteArgs)
+                VirtualFreeEx(hProcess, remoteArgs, 0, MEM_RELEASE);
             return "";
         }
 
         // Wait for thread execution
         WaitForSingleObject(hThread, INFINITE);
         CloseHandle(hThread);
+
+        if (remoteArgs)
+            VirtualFreeEx(hProcess, remoteArgs, 0, MEM_RELEASE);
 
         // Wait for the response event with a timeout
         DWORD waitResult = WaitForSingleObject(hResponseEvent, 5000); // 5 seconds timeout

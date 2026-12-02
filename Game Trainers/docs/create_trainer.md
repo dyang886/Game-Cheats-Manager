@@ -132,7 +132,7 @@ void register_cheats(TrainerUI &ui)
 }
 ```
 
-The canonical shape — toggles, applies, inputs, sub-rows, lookup tables, columns and separators — is documented in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it.
+The canonical shape — toggles, applies, inputs, sub-rows, lookup tables, watches (a readout of something the trainer reads back from the game), columns and separators — is documented in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it.
 
 Two rules that come up every time:
 

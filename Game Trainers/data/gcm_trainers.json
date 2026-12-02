@@ -163,20 +163,27 @@
     },
     {
         "index": 24,
+        "game_name": "Shift At Midnight",
+        "origin": "gcm",
+        "gcm_url": "GCM/GCM Trainers/Shift At Midnight Trainer.exe",
+        "version": "2026.12.1"
+    },
+    {
+        "index": 25,
         "game_name": "Wizard of Legend 2",
         "origin": "gcm",
         "gcm_url": "GCM/GCM Trainers/Wizard of Legend 2 Trainer.exe",
         "version": "2025.11.27"
     },
     {
-        "index": 25,
+        "index": 26,
         "game_name": "Zao Meng Xi You: Wu Shuang",
         "origin": "gcm",
         "gcm_url": "GCM/GCM Trainers/Zao Meng Xi You_Wu Shuang Trainer.exe",
         "version": "2026.5.8"
     },
     {
-        "index": 26,
+        "index": 27,
         "game_name": "none",
         "origin": "other",
         "author": "Dark Byte",
@@ -187,7 +194,7 @@
         "version": "2026.5.29"
     },
     {
-        "index": 27,
+        "index": 28,
         "game_name": "Core Keeper",
         "origin": "other",
         "author": "RussDev7",
@@ -198,7 +205,7 @@
         "version": "2026.5.18"
     },
     {
-        "index": 28,
+        "index": 29,
         "game_name": "Unrailed 2: Back on Track",
         "origin": "ct_other",
         "author": "一起抢工作Singaplus",
@@ -207,7 +214,7 @@
         "version": "2026.3.9"
     },
     {
-        "index": 29,
+        "index": 30,
         "game_name": "Elden Ring Nightreign",
         "origin": "other",
         "author": "GBrain",
@@ -218,7 +225,7 @@
         "version": "2026.3.17"
     },
     {
-        "index": 30,
+        "index": 31,
         "game_name": "Diablo II: Resurrected",
         "origin": "other",
         "author": "DoZerg",
@@ -229,7 +236,7 @@
         "version": "2024.9.23"
     },
     {
-        "index": 31,
+        "index": 32,
         "game_name": "Forza Horizon 5",
         "origin": "other",
         "author": "Merika",
@@ -238,7 +245,7 @@
         "version": "2025.7.21"
     },
     {
-        "index": 32,
+        "index": 33,
         "game_name": "Forza Horizon 5",
         "origin": "other",
         "author": "Merika",
@@ -248,7 +255,7 @@
         "version": "2026.1.22"
     },
     {
-        "index": 33,
+        "index": 34,
         "game_name": "Spore",
         "origin": "other",
         "author": "KelSat",
@@ -256,7 +263,7 @@
         "version": "2026.2.23"
     },
     {
-        "index": 34,
+        "index": 35,
         "game_name": "Watch Dogs",
         "origin": "other",
         "author": "笑淫淫",
@@ -265,7 +272,7 @@
         "version": "2014.6.22"
     },
     {
-        "index": 35,
+        "index": 36,
         "game_name": "XCOM: Enemy Within",
         "origin": "other",
         "author": "MrAntiFun",
@@ -274,7 +281,7 @@
         "version": "2021.3.27"
     },
     {
-        "index": 36,
+        "index": 37,
         "game_name": "Need for Speed: Hot Pursuit",
         "origin": "other",
         "author": "Geri",
@@ -283,7 +290,7 @@
         "version": "2026.2.23"
     },
     {
-        "index": 37,
+        "index": 38,
         "game_name": "theHunter: Call of the Wild",
         "origin": "other",
         "author": "iNvIcTUs oRCuS",
@@ -291,7 +298,7 @@
         "version": "2024.12.6"
     },
     {
-        "index": 38,
+        "index": 39,
         "game_name": "Little Nightmares II",
         "origin": "other",
         "author": "游音寂影",
@@ -300,7 +307,7 @@
         "version": "2021.8.5"
     },
     {
-        "index": 39,
+        "index": 40,
         "game_name": "Dungeon of the ENDLESS",
         "origin": "other",
         "author": "MrAntiFun",
@@ -309,7 +316,7 @@
         "version": "2015.11.21"
     },
     {
-        "index": 40,
+        "index": 41,
         "game_name": "Three Kingdom: The Journey",
         "origin": "other",
         "author": "ギナ",
@@ -318,7 +325,7 @@
         "version": "2026.2.23"
     },
     {
-        "index": 41,
+        "index": 42,
         "game_name": "Nioh 2",
         "origin": "other",
         "author": "KoKo君",
@@ -326,7 +333,7 @@
         "version": "2022.2.20"
     },
     {
-        "index": 42,
+        "index": 43,
         "game_name": "Absolum",
         "origin": "other",
         "author": "badenj",
@@ -335,7 +342,7 @@
         "version": "2025.10.13"
     },
     {
-        "index": 43,
+        "index": 44,
         "game_name": "Blue Alert",
         "origin": "other",
         "author": "蓝警网",
@@ -344,7 +351,7 @@
         "version": "2026.2.23"
     },
     {
-        "index": 44,
+        "index": 45,
         "game_name": "Craft The World",
         "origin": "other",
         "author": "MrAntiFun",
@@ -353,7 +360,7 @@
         "version": "2014.4.21"
     },
     {
-        "index": 45,
+        "index": 46,
         "game_name": "Tails of Iron",
         "origin": "other",
         "author": "王小滔",
@@ -362,7 +369,7 @@
         "version": "2024.10.11"
     },
     {
-        "index": 46,
+        "index": 47,
         "game_name": "Need for Speed Unbound",
         "origin": "other",
         "author": "Merika",
@@ -371,7 +378,7 @@
         "version": "2024.2.9"
     },
     {
-        "index": 47,
+        "index": 48,
         "game_name": "Nioh 3",
         "origin": "other",
         "author": "flarejune",
@@ -380,7 +387,7 @@
         "version": "2026.9.19"
     },
     {
-        "index": 48,
+        "index": 49,
         "game_name": "Nioh 3",
         "origin": "other",
         "author": "大母鹅",
@@ -389,7 +396,7 @@
         "version": "2026.5.5"
     },
     {
-        "index": 49,
+        "index": 50,
         "game_name": "Portal Knights",
         "origin": "other",
         "author": "FutureX",
@@ -398,7 +405,7 @@
         "version": "2024.2.18"
     },
     {
-        "index": 50,
+        "index": 51,
         "game_name": "Prototype",
         "origin": "other",
         "author": "Cheat Happens",
@@ -406,7 +413,7 @@
         "version": "2026.2.25"
     },
     {
-        "index": 51,
+        "index": 52,
         "game_name": "Sultan's Game",
         "origin": "other",
         "author": "Hlathguth",
@@ -415,7 +422,7 @@
         "version": "2025.11.21"
     },
     {
-        "index": 52,
+        "index": 53,
         "game_name": "Prototype",
         "origin": "other",
         "author": "LinGon",
@@ -424,7 +431,7 @@
         "version": "2010.8.17"
     },
     {
-        "index": 53,
+        "index": 54,
         "game_name": "Warcraft III: Reign of Chaos",
         "origin": "other",
         "author": "大象",
@@ -433,7 +440,7 @@
         "version": "2010.6.19"
     },
     {
-        "index": 54,
+        "index": 55,
         "game_name": "Dynasty Warriors 6",
         "origin": "ct_other",
         "author": "物理公式的鞠",
@@ -442,7 +449,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 55,
+        "index": 56,
         "game_name": "A Plague Tale: Requiem",
         "origin": "other",
         "author": "Fullcodes",
@@ -451,7 +458,7 @@
         "version": "2022.10.19"
     },
     {
-        "index": 56,
+        "index": 57,
         "game_name": "Assassin's Creed Valhalla",
         "origin": "ct_other",
         "author": "HK26",
@@ -462,7 +469,7 @@
         "version": "2022.12.31"
     },
     {
-        "index": 57,
+        "index": 58,
         "game_name": "Assassin's Creed Origins",
         "origin": "ct_other",
         "author": "Cielos",
@@ -473,7 +480,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 58,
+        "index": 59,
         "game_name": "Alice In Cradle",
         "origin": "ct_other",
         "author": "桂Cinnamon",
@@ -482,7 +489,7 @@
         "version": "2026.2.11"
     },
     {
-        "index": 59,
+        "index": 60,
         "game_name": "Assassin's Creed Brotherhood",
         "origin": "other",
         "author": "MarkG",
@@ -491,7 +498,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 60,
+        "index": 61,
         "game_name": "Minecraft: China Edition",
         "origin": "ct_other",
         "author": "Q1n9Ju",
@@ -501,7 +508,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 61,
+        "index": 62,
         "game_name": "CYAN BRAIN",
         "origin": "ct_other",
         "author": "jx666",
@@ -509,7 +516,7 @@
         "version": "2026.6.6"
     },
     {
-        "index": 62,
+        "index": 63,
         "game_name": "Call of Cthulhu",
         "origin": "other",
         "author": "MrAntiFun",
@@ -518,7 +525,7 @@
         "version": "2018.11.2"
     },
     {
-        "index": 63,
+        "index": 64,
         "game_name": "Castlevania Dominus Collection",
         "origin": "ct_other",
         "author": "glaucocfg",
@@ -527,7 +534,7 @@
         "version": "2024.12.14"
     },
     {
-        "index": 64,
+        "index": 65,
         "game_name": "Dark Souls III",
         "origin": "ct_other",
         "author": "你爹飞升前突然",
@@ -536,7 +543,7 @@
         "version": "2016.5.20"
     },
     {
-        "index": 65,
+        "index": 66,
         "game_name": "Dark Souls III",
         "origin": "ct_other",
         "author": "The Grand Archives",
@@ -545,7 +552,7 @@
         "version": "2024.3.6"
     },
     {
-        "index": 66,
+        "index": 67,
         "game_name": "Dispatch",
         "origin": "ct_other",
         "author": "Send",
@@ -553,7 +560,7 @@
         "version": "2025.1.17"
     },
     {
-        "index": 67,
+        "index": 68,
         "game_name": "Drova - Forsaken Kin",
         "origin": "ct_other",
         "author": "Dickincorp",
@@ -562,7 +569,7 @@
         "version": "2025.1.2"
     },
     {
-        "index": 68,
+        "index": 69,
         "game_name": "EARTH DEFENSE FORCE: IRON RAIN",
         "origin": "ct_other",
         "author": "ModEngine",
@@ -570,7 +577,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 69,
+        "index": 70,
         "game_name": "Eternal Destiny",
         "origin": "ct_other",
         "author": "Shinkansen",
@@ -579,7 +586,7 @@
         "version": "2019.12.17"
     },
     {
-        "index": 70,
+        "index": 71,
         "game_name": "Frontier Hunter: Erza's Wheel of Fortune",
         "origin": "ct_other",
         "author": "プラフタ人形",
@@ -588,7 +595,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 71,
+        "index": 72,
         "game_name": "Love n Life: Happy Student",
         "origin": "ct_other",
         "author": "jx666",
@@ -596,7 +603,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 72,
+        "index": 73,
         "game_name": "Journey",
         "author": "l.l.ll.lll",
         "origin": "ct_other",
@@ -604,7 +611,7 @@
         "version": "2026.2.27"
     },
     {
-        "index": 73,
+        "index": 74,
         "game_name": "Monster Hunter Stories 3: Twisted Reflection",
         "origin": "ct_other",
         "author": "ModEngine",
@@ -612,21 +619,13 @@
         "version": "2026.2.10"
     },
     {
-        "index": 74,
+        "index": 75,
         "game_name": "Matchmaking Inc.",
         "origin": "ct_other",
         "author": "Qiuzy",
         "official_url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3414461328, https://www.bilibili.com/video/BV1UJFBeCEJG",
         "gcm_url": "GCM/GCM Trainers/Matchmaking Inc. Trainer [Qiuzy].ct",
         "version": "2025.6.29"
-    },
-    {
-        "index": 75,
-        "game_name": "Mewgenics",
-        "origin": "ct_other",
-        "author": "小宋涛",
-        "gcm_url": "GCM/GCM Trainers/Mewgenics Trainer [XiaoSongTao].ct",
-        "version": "2026.2.27"
     },
     {
         "index": 76,
@@ -1016,11 +1015,12 @@
     {
         "index": 120,
         "game_name": "Long Yin Li Zhi Zhuan",
-        "origin": "ct_other",
+        "origin": "other",
         "author": "简简单单2022",
         "official_url": "https://bbs.3dmgame.com/thread-6653672-1-1.html",
-        "gcm_url": "GCM/GCM Trainers/Long Yin Li Zhi Zhuan Trainer [JianJianDanDan2022].ct",
-        "version": "2026.8.21"
+        "gcm_url": "GCM/GCM Trainers/Long Yin Li Zhi Zhuan Trainer [JianJianDanDan2022].zip",
+        "extension": "LyLauncher.exe",
+        "version": "2026.11.14"
     },
     {
         "index": 121,
@@ -1286,7 +1286,7 @@
         "author": "LHY1339",
         "official_url": "https://github.com/LHY1339/cheat_ready_or_not",
         "gcm_url": "GCM/GCM Trainers/Ready or Not Trainer [LHY1339].exe",
-        "version": "2026.10.5"
+        "version": "2026.11.6"
     },
     {
         "index": 151,
@@ -5394,7 +5394,7 @@
         "author": "SyphLR",
         "official_url": "https://www.nexusmods.com/ghostreconwildlands/mods/96",
         "gcm_url": "GCM/GCM Trainers/Tom Clancy's Ghost Recon Wildlands Trainer [SyphLR].zip",
-        "version": "2026.8.19"
+        "version": "2026.10.10"
     },
     {
         "index": 613,
@@ -5412,7 +5412,7 @@
         "author": "lsposd",
         "official_url": "https://www.bilibili.com/video/BV1RZLS66ENY",
         "gcm_url": "GCM/GCM Trainers/Command & Conquer_Yuri's Revenge Trainer [lsposd].exe",
-        "version": "2026.8.6"
+        "version": "2026.10.14"
     },
     {
         "index": 615,
@@ -5886,7 +5886,7 @@
         "author": "zey",
         "official_url": "https://fearlessrevolution.com/viewtopic.php?t=38226",
         "gcm_url": "GCM/GCM Trainers/Terraria Trainer [zey].zip",
-        "version": "2026.8.22"
+        "version": "2026.11.30"
     },
     {
         "index": 668,
@@ -6180,7 +6180,7 @@
         "origin": "other",
         "author": "DJ小良",
         "gcm_url": "GCM/GCM Trainers/Grand Theft Auto V Trainer [DJXiaoLiang].zip",
-        "version": "2021.2.13"
+        "version": "2026.8.28"
     },
     {
         "index": 701,
@@ -7871,7 +7871,7 @@
         "origin": "other",
         "author": "Fang",
         "gcm_url": "GCM/GCM Trainers/Kingdom Rush 5_Alliance TD Trainer [Fang].zip",
-        "version": "2026.10.23"
+        "version": "2026.11.24"
     },
     {
         "index": 891,
@@ -7899,7 +7899,7 @@
         "custom_name_zh": "存档编辑器",
         "official_url": "https://github.com/Master-Bayesian/Nioh3-Scroll-Generator",
         "gcm_url": "GCM/GCM Trainers/Nioh 3 Save Editor [Master Bayesian].exe",
-        "version": "2026.10.13"
+        "version": "2026.11.19"
     },
     {
         "index": 894,
@@ -8865,5 +8865,453 @@
         "author": "love-low",
         "gcm_url": "GCM/GCM Trainers/Sekiro_Shadows Die Twice Trainer [love-low].ct",
         "version": "2026.4.15"
+    },
+    {
+        "index": 1003,
+        "game_name": "Cinderia",
+        "origin": "other",
+        "author": "OT1",
+        "gcm_url": "GCM/GCM Trainers/Cinderia Trainer [OT1].zip",
+        "version": "2026.11.24"
+    },
+    {
+        "index": 1004,
+        "game_name": "Cardpocalypse",
+        "origin": "ct_other",
+        "author": "WYY199904",
+        "official_url": "https://github.com/WYY199904/Cardpocalypse-CT",
+        "gcm_url": "GCM/GCM Trainers/Cardpocalypse Trainer [WYY199904].zip",
+        "version": "2026.11.9"
+    },
+    {
+        "index": 1005,
+        "game_name": "Absolum",
+        "origin": "other",
+        "author": "OT1",
+        "gcm_url": "GCM/GCM Trainers/Absolum Trainer [OT1].zip",
+        "version": "2026.11.22"
+    },
+    {
+        "index": 1006,
+        "game_name": "Crown and Adventure",
+        "origin": "ct_other",
+        "author": "3DM",
+        "official_url": "https://bbs.3dmgame.com/thread-6633742-1-1.html",
+        "gcm_url": "GCM/GCM Trainers/Crown and Adventure Trainer [3DM].ct",
+        "version": "2025.11.13"
+    },
+    {
+        "index": 1007,
+        "game_name": "Cursemark",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/Cursemark Trainer [CT1].ct",
+        "version": "2026.11.29"
+    },
+    {
+        "index": 1008,
+        "game_name": "Death end re;Quest: Code Z",
+        "origin": "ct_other",
+        "author": "Tuuuup!",
+        "official_url": "https://fearlessrevolution.com/viewtopic.php?t=36285",
+        "gcm_url": "GCM/GCM Trainers/Death end re;Quest_Code Z Trainer [Tuuuup!].zip",
+        "version": "2025.8.28"
+    },
+    {
+        "index": 1009,
+        "game_name": "Eslabong",
+        "origin": "other",
+        "author": "OT1",
+        "gcm_url": "GCM/GCM Trainers/Eslabong Trainer [OT1].zip",
+        "version": "2026.11.28"
+    },
+    {
+        "index": 1010,
+        "game_name": "FRAGLINE: Esports Manager",
+        "origin": "other",
+        "author": "OT1",
+        "custom_name_en": "Save Editor",
+        "custom_name_zh": "存档编辑器",
+        "gcm_url": "GCM/GCM Trainers/FRAGLINE_Esports Manager Save Editor [OT1].exe",
+        "version": "2026.11.22"
+    },
+    {
+        "index": 1011,
+        "game_name": "Love n Life: Happy Student",
+        "origin": "ct_other",
+        "author": "LiHua",
+        "gcm_url": "GCM/GCM Trainers/Love n Life_Happy Student Trainer [LiHua].ct",
+        "version": "2026.11.20"
+    },
+    {
+        "index": 1012,
+        "game_name": "Infected Shelter",
+        "origin": "other",
+        "author": "Abolfazl.k",
+        "official_url": "https://gamecopyworld.com/games/pc_infected_shelter.shtml",
+        "gcm_url": "GCM/GCM Trainers/Infected Shelter Trainer [Abolfazl.k].exe",
+        "version": "2019.11.11"
+    },
+    {
+        "index": 1013,
+        "game_name": "KORRIDOR",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/KORRIDOR Trainer [CT1].ct",
+        "version": "2026.11.26"
+    },
+    {
+        "index": 1014,
+        "game_name": "Mandate Order",
+        "origin": "other",
+        "author": "OT1",
+        "gcm_url": "GCM/GCM Trainers/Mandate Order Trainer [OT1].exe",
+        "version": "2026.11.27"
+    },
+    {
+        "index": 1015,
+        "game_name": "Metro 2033 Redux",
+        "origin": "other",
+        "author": "U0xCODE",
+        "official_url": "https://www.bilibili.com/video/BV1cX4A6UEMh",
+        "gcm_url": "GCM/GCM Trainers/Metro 2033 Redux Trainer [U0xCODE].exe",
+        "version": "2026.11.2"
+    },
+    {
+        "index": 1016,
+        "game_name": "Mewgenics",
+        "origin": "ct_other",
+        "author": "九阙路远梦微华",
+        "official_url": "https://www.bilibili.com/video/BV19SZoBtEwS",
+        "gcm_url": "GCM/GCM Trainers/Mewgenics Trainer [JiuQueLuYuanMengWeiHua].ct",
+        "version": "2026.11.24"
+    },
+    {
+        "index": 1017,
+        "game_name": "Muse Dash",
+        "origin": "ct_other",
+        "author": "makesuselessCT",
+        "official_url": "https://fearlessrevolution.com/viewtopic.php?p=264262#p264262",
+        "gcm_url": "GCM/GCM Trainers/Muse Dash Trainer [makesuselessCT].ct",
+        "version": "2026.8.28"
+    },
+    {
+        "index": 1018,
+        "game_name": "Incursion Red River",
+        "origin": "other",
+        "author": "Colors7766",
+        "official_url": "https://github.com/Colors7766/Incursion-Red-River-trainer",
+        "gcm_url": "GCM/GCM Trainers/Incursion Red River Trainer [Colors7766].zip",
+        "version": "2026.11.24"
+    },
+    {
+        "index": 1019,
+        "game_name": "Phoenix Wright: Ace Attorney Trilogy",
+        "origin": "other",
+        "author": "XcantloadX",
+        "custom_name_en": "Save Editor",
+        "custom_name_zh": "存档编辑器",
+        "official_url": "https://github.com/XcantloadX/PWAAT-Save-Editor",
+        "gcm_url": "GCM/GCM Trainers/Phoenix Wright_Ace Attorney Trilogy Save Editor [XcantloadX].zip",
+        "version": "2026.9.21"
+    },
+    {
+        "index": 1020,
+        "game_name": "The Midnight Walkers",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/The Midnight Walkers Trainer [CT1].ct",
+        "version": "2026.11.24"
+    },
+    {
+        "index": 1021,
+        "game_name": "Roboquest",
+        "origin": "other",
+        "author": "OT1",
+        "custom_name_en": "Save Editor",
+        "custom_name_zh": "存档编辑器",
+        "gcm_url": "GCM/GCM Trainers/Roboquest Save Editor [OT1].zip",
+        "version": "2026.11.22"
+    },
+    {
+        "index": 1022,
+        "game_name": "Shadow of the Tomb Raider",
+        "origin": "ct_other",
+        "author": "MahClean",
+        "official_url": "https://fearlessrevolution.com/viewtopic.php?p=121008#p121008",
+        "gcm_url": "GCM/GCM Trainers/Shadow of the Tomb Raider Trainer [MahClean].ct",
+        "version": "2020.2.5"
+    },
+    {
+        "index": 1023,
+        "game_name": "SCUM",
+        "origin": "other",
+        "author": "MrAntiFun",
+        "official_url": "https://mrantifun.net/threads/scum-trainer.17328",
+        "gcm_url": "GCM/GCM Trainers/SCUM Trainer [MrAntiFun].exe",
+        "version": "2018.8.31"
+    },
+    {
+        "index": 1024,
+        "game_name": "Sid Meier's Civilization: Beyond Earth",
+        "origin": "other",
+        "author": "MrAntiFun",
+        "official_url": "https://mrantifun.net/threads/sid-meiers-civilization-beyond-earth-trainer.2320",
+        "gcm_url": "GCM/GCM Trainers/Sid Meier's Civilization_Beyond Earth Trainer [MrAntiFun].zip",
+        "version": "2016.5.23"
+    },
+    {
+        "index": 1025,
+        "game_name": "Silent Hunter: Wolves of the Pacific U-Boat Missions",
+        "origin": "other",
+        "author": "Baracuda",
+        "official_url": "https://www.playground.ru/silent_hunter_4_wolves_of_the_pacific/cheat/silent_hunter_4_wolves_of_the_pacific_u_boat_trejner_trainer_22_1_5_update_04_09_2018_64_bit_baracuda-832577",
+        "gcm_url": "GCM/GCM Trainers/Silent Hunter_Wolves of the Pacific U-Boat Missions Trainer [Baracuda].exe",
+        "version": "2018.9.4"
+    },
+    {
+        "index": 1026,
+        "game_name": "Subterrain: Mines of Titan",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/Subterrain_Mines of Titan Trainer [CT1].ct",
+        "version": "2026.11.29"
+    },
+    {
+        "index": 1027,
+        "game_name": "Well Dweller",
+        "origin": "ct_other",
+        "author": "Heaser",
+        "official_url": "https://fearlessrevolution.com/viewtopic.php?p=467377#p467377, https://bbs.3dmgame.com/thread-6706009-1-1.html",
+        "gcm_url": "GCM/GCM Trainers/Well Dweller Trainer [Heaser].zip",
+        "version": "2026.9.26"
+    },
+    {
+        "index": 1028,
+        "game_name": "Winter Memories",
+        "origin": "other",
+        "author": "HuaNinelie",
+        "official_url": "https://github.com/HuaNinelie/wintermemoriestrainer",
+        "gcm_url": "GCM/GCM Trainers/Winter Memories Trainer [HuaNinelie].zip",
+        "version": "2026.8.24"
+    },
+    {
+        "index": 1029,
+        "game_name": "Project Zomboid",
+        "origin": "other",
+        "author": "96辅助游戏论坛",
+        "official_url": "https://patch.ali213.net/showpatch/312123.html",
+        "gcm_url": "GCM/GCM Trainers/Project Zomboid Trainer [96FuZhuYouXiLunTan].zip",
+        "version": "2026.9.8"
+    },
+    {
+        "index": 1030,
+        "game_name": "Alan Wake Remastered",
+        "origin": "other",
+        "author": "iNvIcTUs oRCuS",
+        "official_url": "https://gamecopyworld.com/games/pc_alan_wake.shtml",
+        "gcm_url": "GCM/GCM Trainers/Alan Wake Remastered Trainer [iNvIcTUs oRCuS].exe",
+        "version": "2026.3.18"
+    },
+    {
+        "index": 1031,
+        "game_name": "Carrier Command 2",
+        "origin": "other",
+        "author": "ASUNA",
+        "gcm_url": "GCM/GCM Trainers/Carrier Command 2 Trainer [ASUNA].exe",
+        "version": "2026.11.29"
+    },
+    {
+        "index": 1032,
+        "game_name": "Phantom Blade Zero",
+        "origin": "other",
+        "author": "sinszm",
+        "gcm_url": "GCM/GCM Trainers/Phantom Blade Zero Trainer [sinszm].zip",
+        "version": "2026.11.20"
+    },
+    {
+        "index": 1033,
+        "game_name": "Onimusha 3: Demon Siege",
+        "origin": "other",
+        "author": "VOSMAN",
+        "gcm_url": "GCM/GCM Trainers/Onimusha 3_Demon Siege Trainer [VOSMAN].exe",
+        "version": "2005.12.10"
+    },
+    {
+        "index": 1034,
+        "game_name": "Slotbound",
+        "origin": "other",
+        "author": "GGGLHHH",
+        "official_url": "https://github.com/GGGLHHH/slotbound-trainer",
+        "gcm_url": "GCM/GCM Trainers/Slotbound Trainer [GGGLHHH].exe",
+        "version": "2026.11.15"
+    },
+    {
+        "index": 1035,
+        "game_name": "Hotline Miami 2: Wrong Number",
+        "origin": "other",
+        "author": "OT1",
+        "gcm_url": "GCM/GCM Trainers/Hotline Miami 2_Wrong Number Trainer [OT1].zip",
+        "extension": "HLM2_Trainer.exe",
+        "version": "2026.11.22"
+    },
+    {
+        "index": 1036,
+        "game_name": "Slotbound",
+        "origin": "other",
+        "author": "忧郁的淡紫",
+        "gcm_url": "GCM/GCM Trainers/Slotbound Trainer [YouYuDeDanZi].zip",
+        "version": "2026.11.18"
+    },
+    {
+        "index": 1037,
+        "game_name": "ROMANCE OF THE THREE KINGDOMS XIV Complete Edition",
+        "origin": "other",
+        "author": "Wing97",
+        "gcm_url": "GCM/GCM Trainers/ROMANCE OF THE THREE KINGDOMS XIV Complete Edition Trainer [Wing97].zip",
+        "version": "2026.11.29"
+    },
+    {
+        "index": 1038,
+        "game_name": "Slotbound",
+        "origin": "other",
+        "author": "诺米",
+        "gcm_url": "GCM/GCM Trainers/Slotbound Trainer [NuoMi].zip",
+        "extension": "启动修改器.bat",
+        "version": "2026.11.20"
+    },
+    {
+        "index": 1039,
+        "game_name": "Incantation",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/Incantation Trainer [CT1].ct",
+        "version": "2026.11.26"
+    },
+    {
+        "index": 1040,
+        "game_name": "Cairn",
+        "origin": "other",
+        "author": "小鱼小虾",
+        "gcm_url": "GCM/GCM Trainers/Cairn Trainer [XiaoYuXiaoXia].zip",
+        "version": "2026.11.28"
+    },
+    {
+        "index": 1041,
+        "game_name": "Bloons TD 6",
+        "origin": "other",
+        "author": "千与千寻追寻",
+        "official_url": "https://www.bilibili.com/video/BV1dSqRYmEwS",
+        "gcm_url": "GCM/GCM Trainers/Bloons TD 6 Trainer [QianYuQianXunZhuiXun].exe",
+        "version": "2024.12.22"
+    },
+    {
+        "index": 1042,
+        "game_name": "Skul: The Hero Slayer",
+        "origin": "other",
+        "author": "kk",
+        "gcm_url": "GCM/GCM Trainers/Skul_The Hero Slayer Trainer [kk].zip",
+        "version": "2026.11.8"
+    },
+    {
+        "index": 1043,
+        "game_name": "Beast Saga",
+        "origin": "other",
+        "author": "杨某人",
+        "custom_name_en": "Save Editor",
+        "custom_name_zh": "存档编辑器",
+        "gcm_url": "GCM/GCM Trainers/Beast Saga Save Editor [YangMouRen].zip",
+        "extension": "启动角色编辑器.bat",
+        "version": "2026.11.25"
+    },
+    {
+        "index": 1044,
+        "game_name": "EndlessJourney",
+        "origin": "ct_other",
+        "author": "奶粉麦片",
+        "gcm_url": "GCM/GCM Trainers/EndlessJourney Trainer [NaiFenMaiPian].ct",
+        "version": "2026.11.28"
+    },
+    {
+        "index": 1045,
+        "game_name": "ASTLIBRA Revision",
+        "origin": "ct_other",
+        "author": "RMLSNK",
+        "official_url": "https://fearlessrevolution.com/viewtopic.php?t=38639",
+        "gcm_url": "GCM/GCM Trainers/ASTLIBRA Revision Trainer [RMLSNK].zip",
+        "version": "2026.3.19"
+    },
+    {
+        "index": 1046,
+        "game_name": "Paint the Town Red",
+        "origin": "other",
+        "author": "qiangxls",
+        "gcm_url": "GCM/GCM Trainers/Paint the Town Red Trainer [qiangxls].zip",
+        "extension": "none",
+        "version": "2026.11.19"
+    },
+    {
+        "index": 1047,
+        "game_name": "Slotbound",
+        "origin": "other",
+        "author": "囍",
+        "custom_name_en": "Save Editor",
+        "custom_name_zh": "存档编辑器",
+        "gcm_url": "GCM/GCM Trainers/Slotbound Save Editor [Xi].zip",
+        "version": "2026.11.29"
+    },
+    {
+        "index": 1048,
+        "game_name": "Lun Hui Xiu Xian Zhuan",
+        "origin": "ct_other",
+        "author": "奶粉麦片",
+        "gcm_url": "GCM/GCM Trainers/Lun Hui Xiu Xian Zhuan Trainer [NaiFenMaiPian].ct",
+        "version": "2026.11.28"
+    },
+    {
+        "index": 1049,
+        "game_name": "Realm of Advent",
+        "origin": "other",
+        "author": "Il aurait suffit",
+        "gcm_url": "GCM/GCM Trainers/Realm of Advent Trainer [Il aurait suffit].zip",
+        "version": "2026.11.22"
+    },
+    {
+        "index": 1050,
+        "game_name": "Hariti",
+        "origin": "ct_other",
+        "author": "CT1",
+        "gcm_url": "GCM/GCM Trainers/Hariti Trainer [CT1].ct",
+        "version": "2026.11.26"
+    },
+    {
+        "index": 1051,
+        "game_name": "theHunter: Call of the Wild",
+        "origin": "other",
+        "author": "Matt",
+        "custom_name_en": "Animal Population Scanner",
+        "custom_name_zh": "动物种群扫描器",
+        "official_url": "https://www.nexusmods.com/thehuntercallofthewild/mods/41",
+        "gcm_url": "GCM/GCM Trainers/theHunter_Call of the Wild Animal Population Scanner [Matt].zip",
+        "version": "2026.6.28"
+    },
+    {
+        "index": 1052,
+        "game_name": "Red Dead Redemption 2",
+        "origin": "other",
+        "author": "RampageDev",
+        "official_url": "https://www.nexusmods.com/reddeadredemption2/mods/233",
+        "gcm_url": "GCM/GCM Trainers/Red Dead Redemption 2 Trainer [RampageDev].zip",
+        "extension": "none",
+        "version": "2026.10.25"
+    },
+    {
+        "index": 1053,
+        "game_name": "Death Stranding Director's Cut",
+        "origin": "ct_other",
+        "author": "crashin73331",
+        "official_url": "https://opencheattables.com/viewtopic.php?t=555",
+        "gcm_url": "GCM/GCM Trainers/Death Stranding Director's Cut Trainer [crashin73331].zip",
+        "version": "2024.12.25"
     }
 ]

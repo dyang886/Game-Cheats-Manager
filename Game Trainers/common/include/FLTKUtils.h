@@ -71,6 +71,10 @@ struct WidgetPair
 // Every option toggle created by place_toggle_widget, in creation order
 std::vector<Fl_Check_Button *> option_toggles;
 
+// Every checkbox created by place_indented_toggle_widget. Each is a setting the option above it
+// reads, not a cheat's on/off state, so losing the game does not clear it.
+std::vector<Fl_Check_Button *> sub_toggles;
+
 // True only while turn_off_all_toggles() is running
 bool trainer_closing = false;
 
@@ -309,7 +313,11 @@ void uncheck_all_checkbuttons(Fl_Group *group)
         Fl_Input *input = dynamic_cast<Fl_Input *>(child);
         if (check_btn)
         {
-            check_btn->value(0);
+            bool isSubToggle = false;
+            for (Fl_Check_Button *sub : sub_toggles)
+                isSubToggle = isSubToggle || sub == check_btn;
+            if (!isSubToggle)
+                check_btn->value(0);
         }
         if (input)
         {
@@ -329,6 +337,12 @@ void clean_up(Fl_Window *window, Trainer *trainer)
 {
     trainer->cleanUp();
     uncheck_all_checkbuttons(window);
+
+    // The toggles went off without their callback, which is what unlocks the rows under them.
+    for (Fl_Check_Button *toggle : option_toggles)
+        if (ToggleData *data = static_cast<ToggleData *>(toggle->user_data()))
+            for (Fl_Widget *row : data->subRows)
+                row->activate();
 }
 
 // Numeric "a < b" via strtold (handles decimals/negatives and saturates instead of throwing on
@@ -903,6 +917,7 @@ WidgetPair place_indented_toggle_widget(
 
     Fl_Check_Button *check_button = new Fl_Check_Button(0, 0, 0, 0);
     toggle_flex->fixed(check_button, UI_TOGGLE_WIDTH);
+    sub_toggles.push_back(check_button);
 
     Fl_Box *label = new Fl_Box(0, 0, 0, 0);
     tr(label, labelKey);

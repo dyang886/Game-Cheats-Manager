@@ -58,6 +58,23 @@
 //           second = ui.subToggle("Coin 2", true);
 //       }
 //
+//       // A watch reads instead of writes. While it is ticked, its boxes show what the handler
+//       // reads back, read again every half second. A reading's text is a translations.json key
+//       // and its tone colours it. With no readout names there is one box, beside the label:
+//       ui.watch(
+//           "Detect Doppelganger",
+//           [](Trainer &t, Readings &readings, std::string &message)
+//           { return t.readCustomer(readings[0], message); }
+//       );
+//
+//       // Named readouts each get a row of their own under the watch, their boxes lined up, and
+//       // are filled in the order they are named.
+//       ui.watch(
+//           "Detect Doppelganger", {"At the Counter", "In a Car"},
+//           [](Trainer &t, Readings &readings, std::string &message)
+//           { return t.readCustomers(readings[0], readings[1], message); }
+//       );
+//
 //       ui.column(2);    // everything after this goes to the second column
 //       ui.separator();  // blank row
 //   }
@@ -89,6 +106,9 @@
 // which is the right answer for a failure no one anticipated. Both are better than returning
 // false with nothing, which leaves the generic line standing alone.
 //
+// A watch fails the way a toggle does, whether on the click or on a later read: the alert, then
+// unticked. A state the game can simply be in - nothing to read yet - is a reading, not a failure.
+//
 // Carrying the reason back from the payload differs by runtime:
 //
 //   mono     invokeMethodReturn() returns the payload's reply. The convention is "OK" for success
@@ -117,6 +137,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Reading.h"
 #include "trainer.h"
 #include "FLTKUtils.h"
 
@@ -301,6 +322,54 @@ inline Info InfoTable(const char *titleKey, std::vector<std::string> columns, st
 using ToggleHandler = std::function<bool(Trainer &, bool, const Value &, std::string &)>;
 using ApplyHandler = std::function<bool(Trainer &, const Value &, std::string &)>;
 
+/// Return false to fail, as a toggle handler does. On success the readings fill the watch's boxes
+/// in order; the vector arrives sized to the box count, so the handler fills it by index.
+using WatchHandler = std::function<bool(Trainer &, Readings &, std::string &)>;
+
+/// A watch's widgets and handler. It lives as long as the window, since the poll timer holds it.
+struct WatchData
+{
+    Trainer *trainer;
+    Fl_Check_Button *button;
+    std::vector<Fl_Box *> boxes;  // one per reading
+    std::vector<Fl_Box *> labels; // the named readouts' labels, kept one width so the boxes line up
+    WatchHandler handler;
+};
+
+static std::vector<WatchData *> g_watches;
+
+static bool watch_switch(WatchData *watch, bool enable, std::string &message);
+
+/// The box a reading is shown in. It joins the current group, as the widget helpers' rows do.
+static Fl_Box *make_readout_box()
+{
+    Fl_Box *box = new Fl_Box(0, 0, 0, 0);
+    box->box(FL_THIN_DOWN_BOX);
+    box->color(FL_FREE_COLOR);
+    box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    box->labelfont(FL_FREE_FONT);
+    box->labelsize(font_size);
+    return box;
+}
+
+/// change_language() sizes every label to its own text, which would leave a watch's readout boxes
+/// ragged; this widens each of its labels to the longest, so the boxes after them line up.
+static void align_watch_labels()
+{
+    for (WatchData *watch : g_watches)
+    {
+        int widest = 0;
+        for (Fl_Box *label : watch->labels)
+        {
+            int w = 0, h = 0;
+            label->measure_label(w, h);
+            widest = w > widest ? w : widest;
+        }
+        for (Fl_Box *label : watch->labels)
+            static_cast<Fl_Flex *>(label->parent())->fixed(label, widest);
+    }
+}
+
 // ============================================================
 // Registry behind the two dispatch callbacks
 // ============================================================
@@ -347,6 +416,68 @@ public:
     {
         place(label, input, std::move(info), /*isToggle=*/false);
         g_apply_handlers[label] = std::move(handler);
+    }
+
+    /// A checkbox that reads rather than writes: while it is ticked the handler is polled, and its
+    /// reading is shown in a box where a toggle's input would sit. It is a toggle in every other way,
+    /// so the trainer unticks it with the rest when the game closes and the rows under it lock.
+    void watch(const char *label, WatchHandler handler, Info info = {})
+    {
+        watch(label, std::vector<const char *>{}, std::move(handler), std::move(info));
+    }
+
+    /// As above, with one row per named readout under the watch instead of a box beside it. Each
+    /// name is a translations.json key, and the handler fills the readings in the same order.
+    void watch(const char *label, std::vector<const char *> readouts, WatchHandler handler, Info info = {})
+    {
+        place(label, Input{}, std::move(info), /*isToggle=*/true);
+
+        Fl_Check_Button *button = lastToggle_->button;
+        WatchData *watch = new WatchData{trainer_, button, {}, {}, std::move(handler)};
+        Fl_Group *previous = Fl_Group::current();
+
+        if (readouts.empty())
+        {
+            // The row reads spacer, checkbox, label[, info]; the box goes straight after the label.
+            Fl_Flex *row = static_cast<Fl_Flex *>(button->parent());
+            Fl_Group::current(nullptr);
+            Fl_Box *box = make_readout_box();
+            row->insert(*box, row->find(button) + 2);
+            row->fixed(box, UI_INPUT_WIDTH);
+            watch->boxes.push_back(box);
+        }
+
+        // Indented as far as the other sub-rows' first widget. Not tied to the watch's checkbox the
+        // way sub-rows are: they only show, so locking them while it is ticked would grey them out.
+        for (const char *name : readouts)
+        {
+            Fl_Flex *target = active();
+            Fl_Group::current(target);
+
+            Fl_Flex *row = new Fl_Flex(0, 0, 0, 0, Fl_Flex::HORIZONTAL);
+            row->gap(UI_OPTION_GAP);
+
+            Fl_Box *indent = new Fl_Box(0, 0, 0, 0);
+            row->fixed(indent, UI_BUTTON_WIDTH);
+
+            Fl_Box *text = new Fl_Box(0, 0, 0, 0);
+            text->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+            tr(text, name);
+
+            Fl_Box *box = make_readout_box();
+            row->fixed(box, UI_INPUT_WIDTH);
+
+            row->end();
+            target->fixed(row, UI_OPTION_HEIGHT);
+
+            watch->labels.push_back(text);
+            watch->boxes.push_back(box);
+        }
+
+        Fl_Group::current(previous);
+        g_watches.push_back(watch);
+        g_toggle_handlers[label] = [watch](Trainer &, bool enable, const Value &, std::string &message)
+        { return watch_switch(watch, enable, message); };
     }
 
     /// A checkbox indented under the option above, with no handler of its own - that option's
@@ -599,6 +730,118 @@ void apply_callback(Fl_Widget *, void *data)
 }
 
 // ============================================================
+// Watches
+// ============================================================
+
+/// How long a ticked watch waits before reading again.
+static constexpr double watch_interval = 0.5;
+
+static Fl_Color tone_color(Tone tone)
+{
+    switch (tone)
+    {
+    case Tone::Good:
+        return fl_rgb_color(0x4C, 0xD9, 0x64);
+    case Tone::Bad:
+        return fl_rgb_color(0xFF, 0x4D, 0x4D);
+    default:
+        return FL_WHITE;
+    }
+}
+
+/// Fills the boxes in order; a box with no reading, or an empty one, is cleared.
+static void show_readings(WatchData *watch, const Readings &readings)
+{
+    for (size_t i = 0; i < watch->boxes.size(); ++i)
+    {
+        const Reading reading = i < readings.size() ? readings[i] : Reading{};
+        Fl_Box *box = watch->boxes[i];
+        box->copy_label(reading.text.empty() ? "" : t(reading.text));
+        box->labelcolor(tone_color(reading.tone));
+        box->redraw();
+    }
+}
+
+/// The handler with its readings sized to the boxes, so it can fill them by index.
+static bool call_watch(WatchData *watch, Readings &readings, std::string &message)
+{
+    readings.assign(watch->boxes.size(), Reading{});
+    return watch->handler(*watch->trainer, readings, message);
+}
+
+/// One read from the timer, with std::cerr captured and exceptions caught as the dispatch callbacks
+/// do, since no callback is wrapped around it.
+static bool read_watch(WatchData *watch, Readings &readings, std::string &message, std::string &details)
+{
+    std::ostringstream errCapture;
+    auto *oldBuf = std::cerr.rdbuf(errCapture.rdbuf());
+
+    bool status = false;
+    try
+    {
+        status = call_watch(watch, readings, message);
+    }
+    catch (const std::exception &e)
+    {
+        errCapture << e.what();
+        status = false;
+    }
+    catch (...)
+    {
+        status = false;
+    }
+
+    std::cerr.rdbuf(oldBuf);
+    details = errCapture.str();
+    return status;
+}
+
+static void watch_poll(void *data)
+{
+    WatchData *watch = static_cast<WatchData *>(data);
+
+    // Unticked, or the game is gone and clean_up() is about to untick it.
+    if (!watch->button->value() || !watch->trainer->isProcessRunning())
+    {
+        show_readings(watch, {});
+        return;
+    }
+
+    Readings readings;
+    std::string message, details;
+    if (!read_watch(watch, readings, message, details))
+    {
+        // Unticked through its own callback, so the rows under it unlock as they would for the user.
+        watch->button->value(0);
+        watch->button->do_callback();
+        trainer_alert(failure_message("Failed to activate / deactivate.", message, details));
+        return;
+    }
+
+    show_readings(watch, readings);
+    Fl::repeat_timeout(watch_interval, watch_poll, data);
+}
+
+/// The watch's toggle handler. The first read happens on the click, so it fails exactly as a toggle
+/// would; the timer takes over from there.
+static bool watch_switch(WatchData *watch, bool enable, std::string &message)
+{
+    Fl::remove_timeout(watch_poll, watch);
+    show_readings(watch, {});
+
+    if (!enable)
+        return true;
+
+    Readings readings;
+    if (!call_watch(watch, readings, message))
+        return false;
+
+    show_readings(watch, readings);
+    Fl::add_timeout(watch_interval, watch_poll, watch);
+    return true;
+}
+
+// ============================================================
 // Window
 // ============================================================
 
@@ -625,6 +868,7 @@ static void update_window_title()
 static void lang_title_callback(Fl_Widget *widget, void *data)
 {
     change_language_callback(widget, data);
+    align_watch_labels();
     update_window_title();
 }
 
@@ -785,6 +1029,7 @@ int main(int argc, char **argv)
     columns_flex->end();
 
     change_language(language, g_main_window);
+    align_watch_labels();
     update_window_title();
 
     g_main_window->end();
