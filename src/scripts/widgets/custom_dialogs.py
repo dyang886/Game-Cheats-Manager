@@ -248,7 +248,7 @@ class SettingsDialog(QDialog):
         settings["optimizeDownloadRoutes"] = self.optimizeRoutesCheckbox.isChecked()
         apply_settings(settings)
 
-        if sys.argv[0].endswith('.exe'):
+        if sys.argv[0].lower().endswith('.exe'):
             app_name = "Game Cheats Manager"
             app_path = sys.argv[0]
             if self.launchAppOnStarupCheckbox.isChecked():

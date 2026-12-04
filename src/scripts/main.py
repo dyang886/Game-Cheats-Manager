@@ -428,60 +428,71 @@ class GameCheatsManager(QMainWindow):
     def show_cheats(self):
         self.installedListBox.clear()
         self.trainers = {}
-        entries = sorted(
-            os.scandir(self.trainerDownloadPath),
-            key=trainer_sort_key(lambda dirent: dirent.name, ignore_prefix=not settings["sortByOrigin"])
-        )
+        try:
+            entries = sorted(
+                os.scandir(self.trainerDownloadPath),
+                key=trainer_sort_key(lambda dirent: dirent.name, ignore_prefix=not settings["sortByOrigin"])
+            )
+        except OSError as e:
+            print(f"Error listing trainer download path {self.trainerDownloadPath}: {e}")
+            return
 
         for trainer in entries:
             if trainer.name == TRAINER_BACKUP_DIRECTORY:
                 continue
 
-            trainerPath = os.path.normpath(trainer.path)
-            if os.path.isfile(trainerPath):
-                trainerName, trainerExt = os.path.splitext(os.path.basename(trainerPath))
-                if trainerExt.lower() in DEFAULT_TRAINER_EXTENSIONS and os.path.getsize(trainerPath) != 0:
-                    self.installedListBox.addItem(trainerName)
-                    self.trainers[trainerName] = trainerPath
-            else:
-                exe_exclusions = ["flashplayer_22.0.0.210_ax_debug.exe"]
-                trainerName = os.path.basename(trainerPath)
-
-                # Check gcm_info.json for custom extension
-                gcm_info_path = os.path.join(trainerPath, "gcm_info.json")
-                custom_ext = ""
-                if os.path.exists(gcm_info_path):
-                    with open(gcm_info_path, 'r', encoding='utf-8') as f:
-                        custom_ext = json.load(f).get("extension", "").strip()
-
-                # Determine target extensions: use custom if specified, otherwise defaults
-                if custom_ext.lower() == "none":
-                    self.installedListBox.addItem(trainerName)
-                    self.trainers[trainerName] = trainerPath
-                    continue
-
-                matched_path = None
-                if "." in custom_ext:
-                    # A file name, optionally nested (e.g. "bin/Trainer.exe") — resolve directly
-                    candidate = os.path.normpath(os.path.join(trainerPath, custom_ext))
-                    if os.path.isfile(candidate):
-                        matched_path = candidate
+            try:
+                trainerPath = os.path.normpath(trainer.path)
+                if os.path.isfile(trainerPath):
+                    trainerName, trainerExt = os.path.splitext(os.path.basename(trainerPath))
+                    if trainerExt.lower() in DEFAULT_TRAINER_EXTENSIONS and os.path.getsize(trainerPath) != 0:
+                        self.installedListBox.addItem(trainerName)
+                        self.trainers[trainerName] = trainerPath
                 else:
-                    target_exts = ("." + custom_ext.lower(),) if custom_ext else DEFAULT_TRAINER_EXTENSIONS
-                    for ext in target_exts:
-                        for file in os.scandir(trainerPath):
-                            if file.is_file() and os.path.splitext(file.name)[1].lower() == ext and file.name not in exe_exclusions:
-                                matched_path = os.path.normpath(file.path)
-                                break
-                        if matched_path:
-                            break
+                    exe_exclusions = ["flashplayer_22.0.0.210_ax_debug.exe"]
+                    trainerName = os.path.basename(trainerPath)
 
-                if matched_path:
-                    self.installedListBox.addItem(trainerName)
-                    self.trainers[trainerName] = matched_path
-                elif os.path.exists(gcm_info_path):
-                    self.installedListBox.addItem(trainerName)
-                    self.trainers[trainerName] = trainerPath
+                    # Check gcm_info.json for custom extension
+                    gcm_info_path = os.path.join(trainerPath, "gcm_info.json")
+                    custom_ext = ""
+                    if os.path.exists(gcm_info_path):
+                        try:
+                            with open(gcm_info_path, 'r', encoding='utf-8') as f:
+                                custom_ext = json.load(f).get("extension", "").strip()
+                        except Exception as e:
+                            print(f"Error reading gcm_info.json at {gcm_info_path}: {e}")
+
+                    # Determine target extensions: use custom if specified, otherwise defaults
+                    if custom_ext.lower() == "none":
+                        self.installedListBox.addItem(trainerName)
+                        self.trainers[trainerName] = trainerPath
+                        continue
+
+                    matched_path = None
+                    if "." in custom_ext:
+                        # A file name, optionally nested (e.g. "bin/Trainer.exe") — resolve directly
+                        candidate = os.path.normpath(os.path.join(trainerPath, custom_ext))
+                        if os.path.isfile(candidate):
+                            matched_path = candidate
+                    else:
+                        target_exts = ("." + custom_ext.lower(),) if custom_ext else DEFAULT_TRAINER_EXTENSIONS
+                        for ext in target_exts:
+                            for file in os.scandir(trainerPath):
+                                if file.is_file() and os.path.splitext(file.name)[1].lower() == ext and file.name not in exe_exclusions:
+                                    matched_path = os.path.normpath(file.path)
+                                    break
+                            if matched_path:
+                                break
+
+                    if matched_path:
+                        self.installedListBox.addItem(trainerName)
+                        self.trainers[trainerName] = matched_path
+                    elif os.path.exists(gcm_info_path):
+                        self.installedListBox.addItem(trainerName)
+                        self.trainers[trainerName] = trainerPath
+
+            except Exception as e:
+                print(f"Skipping trainer entry {trainer.path}: {e}")
 
     def cleanup_launch_junctions(self):
         temp_dir = tempfile.gettempdir()

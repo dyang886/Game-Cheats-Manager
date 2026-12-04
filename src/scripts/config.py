@@ -23,7 +23,7 @@ except ImportError:
         raise RuntimeError('Request signing is unavailable in this build')
 
 
-APP_VERSION = "2.5.6-beta.1"
+APP_VERSION = "2.5.6-beta.2"
 
 
 def parse_version(version):
@@ -48,7 +48,7 @@ def resource_path(relative_path):
     if hasattr(sys, "_MEIPASS"):
         full_path = os.path.join(sys._MEIPASS, relative_path)
     # Others like Nuitka
-    elif sys.argv[0].endswith('.exe'):
+    elif sys.argv[0].lower().endswith('.exe'):
         full_path = os.path.join(os.path.dirname(sys.executable), relative_path)
     # Development
     else:
@@ -142,6 +142,9 @@ def load_settings():
     for key, value in default_settings.items():
         settings.setdefault(key, value)
 
+    if settings["language"] not in language_options.values():
+        settings["language"] = default_settings["language"]
+
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=4)
 
@@ -149,7 +152,7 @@ def load_settings():
 
 
 def get_translator():
-    if not sys.argv[0].endswith('.exe'):
+    if not sys.argv[0].lower().endswith('.exe'):
         for root, dirs, files in os.walk(resource_path("locale/")):
             for file in files:
                 if file.endswith(".po"):
@@ -273,9 +276,7 @@ TRAINER_BACKUP_DIRECTORY = ".gcm-backup"
 wemod_install_path = findWeModInstallPath()
 CE_EXECUTABLE = "Cheat Engine.exe"
 
-settings = load_settings()
-tr = get_translator()
-
+# Defined before load_settings(), which checks the stored language against it
 language_options = {
     "English (US)": "en_US",
     "简体中文": "zh_CN",
@@ -283,6 +284,9 @@ language_options = {
     "Deutsch": "de_DE",
     "Português (Brasil)": "pt_BR"
 }
+
+settings = load_settings()
+tr = get_translator()
 
 theme_options = {
     tr("Dark"): "dark",

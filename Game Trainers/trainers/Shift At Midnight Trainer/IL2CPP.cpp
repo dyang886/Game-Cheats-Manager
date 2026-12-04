@@ -68,7 +68,6 @@ struct Game
     FieldInfo *storeManager = nullptr;
     FieldInfo *purchaseManager = nullptr;
     FieldInfo *transactionManager = nullptr;
-    FieldInfo *shelves = nullptr;
 
     // ClientPlayer
     int playerMan = 0, fpsScript = 0, inventoryMan = 0;
@@ -107,8 +106,9 @@ struct Game
     int carFaded = 0;       // Car.alreadyFaded: set as the car fades out on leaving
     int pathfindScript = 0; // DialogueInteractable.pathfindScript: the driver's StoreBrowseBehaviour
 
-    // Shelves / RestockShelf / ShelfManager / ShelfItemManager / List<T>
-    int restockShelves = 0, shelfMan = 0, tutorialShelf = 0, shelfItemManagers = 0, products = 0, listSize = 0;
+    // RestockShelf / ShelfManager / ShelfItemManager / List<T>
+    Il2CppObject *restockShelfType = nullptr;
+    int shelfMan = 0, shelfItemManagers = 0, products = 0, listSize = 0;
     const MethodInfo *addItem = nullptr;     // ShelfItemManager.Rpc_CMD_AddItem(bool)
     const MethodInfo *recalculate = nullptr; // RestockShelf.Rpc_CMD_RecalculateProducts()
 
@@ -287,13 +287,9 @@ bool Resolve(std::string &error)
     Il2CppClass *dialogue = r.type(game, "", "DialogueInteractable");
     g.pathfindScript = r.offset(dialogue, "pathfindScript");
 
-    Il2CppClass *shelves = r.type(game, "", "Shelves");
-    g.shelves = r.field(shelves, "<Instance>k__BackingField");
-    g.restockShelves = r.offset(shelves, "restockShelves");
-
     Il2CppClass *restockShelf = r.type(game, "", "RestockShelf");
+    g.restockShelfType = r.typeObject(restockShelf);
     g.shelfMan = r.offset(restockShelf, "shelfMan");
-    g.tutorialShelf = r.offset(restockShelf, "tutorialShelf");
     g.recalculate = r.method(restockShelf, "Rpc_CMD_RecalculateProducts", 0);
 
     Il2CppClass *shelfManager = r.type(game, "", "ShelfManager");
@@ -688,22 +684,26 @@ void PublishCustomers()
 // One-off actions, run on the next frame while the export waits
 // ================================================================================================
 
-/// Rpc_CMD_AddItem is what stocking a product by hand calls. The tutorial shelf is left alone: the
-/// tutorial waits for the player to stock it, and a full shelf refuses to be stocked.
+/// Rpc_CMD_AddItem is what stocking a product by hand calls. Every active shelf is found directly
+/// rather than through Shelves.restockShelves, a list set up in the editor that nothing guarantees is
+/// complete; a shelf not yet unlocked is inactive, so it is not found. The shelf flagged tutorialShelf
+/// is filled like the rest: the flag only has it poll CheckIfFullTutorial until it is full, and it
+/// stays a working shelf after the tutorial.
 std::string DoRestock()
 {
-    void *shelves = Instance(g.shelves);
-    if (!shelves)
+    Il2CppArray *restockShelves = nullptr;
+    std::string error;
+    if (!FindAll(g.restockShelfType, restockShelves, error))
+        return error;
+    if (Length(restockShelves) == 0)
         return "Please start a shift first.";
 
-    Il2CppArray *restockShelves = At<Il2CppArray *>(shelves, g.restockShelves);
     int added = 0;
-    std::string error;
 
     for (int s = 0; s < Length(restockShelves); ++s)
     {
         void *restockShelf = Items<void *>(restockShelves)[s];
-        if (!Alive(restockShelf) || At<bool>(restockShelf, g.tutorialShelf))
+        if (!Alive(restockShelf))
             continue;
 
         void *shelfManager = Child(restockShelf, g.shelfMan);

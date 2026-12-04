@@ -3,7 +3,7 @@ add_trainer(
     RUNTIME         il2cpp
     IL2CPP_API
     GAME_VERSION    "1.1.0"
-    TRAINER_VERSION "1.0"
+    TRAINER_VERSION "1.1"
     WINDOW          800 600
     COLUMN_GAPS     50
     COLUMN_ALIGN    center
