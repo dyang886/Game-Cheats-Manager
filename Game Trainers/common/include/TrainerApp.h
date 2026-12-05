@@ -371,6 +371,65 @@ static void align_watch_labels()
 }
 
 // ============================================================
+// Column widths
+// ============================================================
+
+static Fl_Flex *g_columns_flex = nullptr;
+static std::vector<Fl_Flex *> g_columns;
+
+/// What a row needs across: its children laid end to end with the gaps between them, inside its
+/// margins. A fixed child's width is its fixed size; one left flexible - a label whose key has no
+/// translation - counts as its text.
+static int natural_width(Fl_Flex *row)
+{
+    int left = 0, top = 0, right = 0, bottom = 0;
+    row->margin(&left, &top, &right, &bottom);
+
+    int width = left + right;
+    int shown = 0;
+    for (int i = 0; i < row->children(); ++i)
+    {
+        Fl_Widget *child = row->child(i);
+        if (!child->visible())
+            continue;
+
+        int w = child->w();
+        if (!row->fixed(child))
+        {
+            int h = 0;
+            child->measure_label(w, h);
+        }
+        width += w;
+        ++shown;
+    }
+    return width + (shown > 1 ? (shown - 1) * row->gap() : 0);
+}
+
+/// Sizes every column to its widest row and leaves the rest of the window's width after the last
+/// one, so each COLUMN_GAPS value is exactly the space before its column, whatever the window's
+/// width. Labels are sized to their text, so this runs again whenever the language changes.
+static void fit_columns()
+{
+    if (!g_columns_flex)
+        return;
+
+    for (Fl_Flex *column : g_columns)
+    {
+        int widest = 0;
+        for (int i = 0; i < column->children(); ++i)
+            if (Fl_Flex *row = dynamic_cast<Fl_Flex *>(column->child(i)))
+            {
+                const int w = natural_width(row);
+                widest = w > widest ? w : widest;
+            }
+        g_columns_flex->fixed(column, widest);
+    }
+
+    g_columns_flex->layout();
+    g_columns_flex->redraw();
+}
+
+// ============================================================
 // Registry behind the two dispatch callbacks
 // ============================================================
 
@@ -869,6 +928,7 @@ static void lang_title_callback(Fl_Widget *widget, void *data)
 {
     change_language_callback(widget, data);
     align_watch_labels();
+    fit_columns();
     update_window_title();
 }
 
@@ -990,10 +1050,11 @@ int main(int argc, char **argv)
     int options_w = g_main_window->w() - options_x;
     int options_h = g_main_window->h() - lang_flex_height;
     // Fl_Flex has one uniform gap, but the manifest gives each column its own - so gap(0) and an
-    // explicit box per gap.
+    // explicit box per gap. The columns themselves are sized by fit_columns() once their rows exist.
     Fl_Flex *columns_flex = new Fl_Flex(options_x, options_y, options_w, options_h, Fl_Flex::HORIZONTAL);
     columns_flex->margin(0, 20, 20, 20);
     columns_flex->gap(0);
+    g_columns_flex = columns_flex;
 
     std::vector<Fl_Flex *> columns;
 
@@ -1026,10 +1087,16 @@ int main(int argc, char **argv)
         new Fl_Box(0, 0, 0, 0);
         column->end();
     }
+
+    // The only flexible child left once the columns are fitted: it takes the width they leave.
+    Fl_Group::current(columns_flex);
+    new Fl_Box(0, 0, 0, 0);
     columns_flex->end();
+    g_columns = columns;
 
     change_language(language, g_main_window);
     align_watch_labels();
+    fit_columns();
     update_window_title();
 
     g_main_window->end();

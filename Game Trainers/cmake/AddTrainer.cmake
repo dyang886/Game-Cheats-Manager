@@ -24,8 +24,12 @@
 #   WINDOW           window width and height
 #   COLUMN_GAPS      one value per column of options, so the number of values is the number of
 #                    columns. The first is the gap between the cover image and the first column,
-#                    and each one after it is the gap before the column it belongs to.
-#   COLUMN_ALIGN     top or center. One value for the whole window; per-column would look broken.
+#                    and each one after it is the gap before the column it belongs to. A column is
+#                    as wide as its widest row in the current language, and the width left over
+#                    goes after the last column, so each gap is exactly the space you see - the
+#                    window's width does not change it.
+#   COLUMN_ALIGN     top or center: where a column's options sit vertically when they do not fill
+#                    its height. One value for the whole window; per-column would look broken.
 #                    register_cheats() picks a column with ui.column(n), defaulting to the first.
 #   ROW_GAP          vertical space between one option row and the next.
 #
