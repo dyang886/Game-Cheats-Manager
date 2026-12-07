@@ -70,6 +70,9 @@ if(WIN32)
     )
 endif()
 
+# Check Mono.dll against the game before the trainer goes to bin/ (cmake/VerifyPayload.cmake)
+verify_mono_payload(${GAME_NAME} "${CSHARP_DLL}" "${CMAKE_CURRENT_SOURCE_DIR}/Mono.csproj")
+
 # Move trainer executable to build/bin/ and embed manifest
 add_custom_command(TARGET ${GAME_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${GAME_NAME}>" "${CMAKE_BINARY_DIR}/bin/${TRAINER_NAME}/${TRAINER_NAME}.exe"

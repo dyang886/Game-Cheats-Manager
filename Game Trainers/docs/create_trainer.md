@@ -19,11 +19,12 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r scripts\requirements.txt
 ```
 
+The tools a game is researched with (decompilers, dumpers, the native toolchain) are not needed to build, only to make a new trainer. `.\scripts\setup_tools.ps1` puts them in `tools/` (gitignored). Each is pinned to a version and checked against a hash, and [Step 2](#step-2--determine-the-architecture-and-runtime-then-decide-whether-it-is-possible) lists which runtime needs which.
+
 **The repo is public, and a few things this doc mentions exist only on the maintainer's machine**, gitignored:
 
-- `tools/` — the dumpers and checkers. [Step 2](#step-2--determine-the-architecture-and-runtime-then-decide-whether-it-is-possible) lists the one each runtime needs; the payload check in [Step 6](#step-6--build-and-verify) is the maintainer's own.
 - `scripts/maintainer/` — publishing: keeping `data/gcm_trainers.json`, the list GCM offers trainers from. A clone builds without it and never touches that file; see `DATE` in [Step 3](#cmakeliststxt).
-- The games themselves. A `mono` payload compiles against the game's own assemblies, at the path in its `Mono.csproj` — for the existing trainers, the maintainer's install. To build one of those on another machine, point its `HintPath`s at your copy of the game first.
+- The games themselves. A `mono` payload compiles against the game's own assemblies, at the path in its `Mono.csproj` — for the existing trainers, the maintainer's install. To build one of those on another machine, point its `HintPath`s at your copy of the game first. Without the game there, the payload check in [Step 6](#step-6--build-and-verify) is skipped.
 
 Wherever a step depends on one of these, it says what a clone does instead.
 
@@ -72,19 +73,26 @@ For `mono`, the same listing answers one more question: **which .NET level the g
 >
 > `none` needs the user at the game for the whole session — they make the game change state, and the session cannot proceed without them. Say so up front.
 
-For every runtime, confirm you have the tool you need before promising anything. `tools/` is **gitignored**, so a fresh clone has none of them:
+For every runtime, confirm you have the tool you need before promising anything. They live in `tools/`, which is gitignored. `.\scripts\setup_tools.ps1` fills it; `-Only <name>` sets up just one tool:
 
-| Runtime | Tool | Produces |
+| Runtime | Tool (`-Only` name) | Produces |
 |---|---|---|
-| `mono` | `tools/ILSpy/ilspycmd.exe` (pin 9.1.0.7988) | C# source from `Assembly-CSharp.dll` |
-| `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe`, or `tools/Cpp2IL/` | `dump.cs`, method addresses, metadata |
-| `ue` | `tools/Dumper-7/` | a C++ SDK of the game's reflected classes |
+| `mono` | `tools/ILSpy/ilspycmd.exe` (`ilspy`) | C# source from `Assembly-CSharp.dll` |
+| `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`) | `dump.cs`, method addresses, metadata |
+| `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game | a C++ SDK of the game's reflected classes |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
-| `none` | `tools/native/` from `.\scripts\native\tools.ps1 -Setup`; the scripts in `scripts/native/` | RTTI class map, then live scans, watches and verified patches |
+| `none` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/native/` | RTTI class map, then live scans, watches and verified patches |
 
 Put the tool's output in a folder **inside the game's install directory**, not in this repo — dumps are large, game-specific and disposable.
 
-For `mono`, install the decompiler with `dotnet tool install ilspycmd --version 9.1.0.7988 --tool-path tools/ILSpy` — the unpinned install fails — and dump with `tools\ILSpy\ilspycmd.exe -p -o "<game dir>\GCM_Dump" "<Game>_Data\Managed\Assembly-CSharp.dll"`. The install also brings the Mono.Cecil that [the payload check](#step-6--build-and-verify) runs on.
+For `mono`, dump with `tools\ILSpy\ilspycmd.exe -p -o "<game dir>\GCM_Dump" "<Game>_Data\Managed\Assembly-CSharp.dll"`.
+
+For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` beside the game's exe says otherwise. This one sends it to a `GCM_Dump` folder there:
+
+```ini
+[Settings]
+SDKGenerationPath=GCM_Dump
+```
 
 Report the architecture, the runtime (and for `mono`, the .NET level) and your go/no-go before you start writing code.
 
@@ -237,16 +245,16 @@ Beyond your own option labels, the framework itself needs these keys:
 
 Build **Debug and Release** before calling it done; they have diverged before. The executable lands in `build/bin/<Game> Trainer/`.
 
-For `mono`, **check the payload against the game** after the build:
+For `mono`, **the build checks the payload against the game** after every build, with [scripts/verify_payload.ps1](../scripts/verify_payload.ps1). It resolves every type and member `Mono.dll` references against the game's `Managed` folder — the folder `Mono.csproj`'s `HintPath`s point at — and nothing else. A wrong target framework shows up as a missing `netstandard.dll`, with the fix printed beneath; a stripped member shows up by its full signature. Neither is visible to the compiler, and both are certain failures in-game, so each one is a build error (`VP0001`) and the trainer does not reach `build/bin/`. A failed check is a payload to fix, not a check to get around.
+
+It runs whether or not the payload was recompiled, because a **game update** changes what the payload runs against without touching anything the build watches: an up-to-date payload can still call something the new version removed, and this is where that shows up. It covers the older `mono` trainers too.
+
+It is **skipped**, with a note in the build output, when the game is not installed at the path in `Mono.csproj` — a clone, or a game since uninstalled — and when its first run cannot download Mono.Cecil (pinned by version and hash, from NuGet, cached in `build/cache/`). When it was skipped for the trainer you built, say in your report that the payload was not checked against the game, so the user knows to try every cheat. To run it by hand:
 
 ```powershell
-.\tools\mono\verify_payload.ps1 "<Game> Trainer"
-.\tools\mono\verify_payload.ps1 -Payload <Mono.dll> -Managed "<Game>_Data\Managed"   # anything else
+.\scripts\verify_payload.ps1 "<Game> Trainer"
+.\scripts\verify_payload.ps1 -Payload <Mono.dll> -Managed "<Game>_Data\Managed"   # anything else
 ```
-
-It resolves every type and member `Mono.dll` references against the game's `Managed` folder — the folder `Mono.csproj`'s `HintPath`s point at — and nothing else, and lists whatever is not there. A wrong target framework shows up as a missing `netstandard.dll`, with the fix printed beneath; a stripped member shows up by its full signature. Neither is visible at build time, and both are certain failures in-game, so it must end on `OK` (exit code 0) before the trainer goes to the user. It finds both the `add_trainer()` build output and the `Mono.dll` older trainers build into their own folder, so it works on those too — and a game update that removes something an existing trainer uses shows up the same way.
-
-Like everything under `tools/`, the script is the maintainer's own and not in git. **A clone does not have it**, and nothing replaces it: what it catches stays invisible until the trainer runs. Get the target framework right from the table in [The payload](#the-payload), keep to plain arithmetic over BCL helpers, and say in your report that the payload was not checked against the game, so the user knows to try every cheat.
 
 Then confirm the source folder is still clean — `git status` should show your seven files and nothing else, plus, on the maintainer's machine, `data/gcm_trainers.json` after a Release build. A stray `bin/`, `obj/` or `Mono.dll` in the trainer folder means an IDE design-time build leaked into it.
 
@@ -274,5 +282,5 @@ Then confirm the source folder is still clean — `git status` should show your 
 8. Every failure path carries its real reason through to the alert
 9. `translations.json` complete in both languages, framework keys included
 10. Debug and Release both build; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
-11. `mono` → `Mono.csproj` targets the game's .NET level, and `tools\mono\verify_payload.ps1` ends on `OK` (in a clone, which lacks it: the report says the payload was not checked)
+11. `mono` → `Mono.csproj` targets the game's .NET level, and the build's payload check passed (where it was skipped: the report says the payload was not checked)
 12. Trainer not launched; layout and behaviour handed to the user to confirm

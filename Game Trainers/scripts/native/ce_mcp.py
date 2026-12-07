@@ -2,7 +2,7 @@
 
 Starts tools/native/CheatEngine.Mcp/CheatEngine.Mcp.Gateway.exe over stdio, performs the MCP
 handshake, runs one or more calls, and prints each result. Lets scripts - and agents without the MCP
-server registered - drive the Cheat Engine that scripts/native/tools.ps1 -Start launched.
+server registered - drive the Cheat Engine that scripts/native/ce_start.ps1 started.
 
     python scripts/native/ce_mcp.py tools [substring]          list tool names (and one-line descriptions)
     python scripts/native/ce_mcp.py schema <tool>              print a tool's input schema
@@ -46,7 +46,7 @@ CALL_TIMEOUT_SECONDS = "900"
 class Gateway:
     def __init__(self):
         if not GATEWAY.exists():
-            sys.exit(f"Gateway not found at {GATEWAY} - run .\\scripts\\native\\tools.ps1 -Setup first.")
+            sys.exit(f"Gateway not found at {GATEWAY} - run .\\scripts\\setup_tools.ps1 -Only native first.")
         self.proc = subprocess.Popen(
             [str(GATEWAY)],
             stdin=subprocess.PIPE,

@@ -26,12 +26,23 @@ The scripts are in `scripts/native/` and the tools they drive in `tools/native/`
 
 ### Setup
 
+Cheat Engine is your own **Cheat Engine 7.7**. The simplest way to get it is in Game Cheats Manager: search for Cheat Engine and download it. An install from [cheatengine.org](https://www.cheatengine.org/downloads.php) works too.
+
 ```powershell
-.\scripts\native\tools.ps1 -Setup   # tools/native: CheatEngine (7.7), dotnet (10.x), CheatEngine.Mcp
-.\scripts\native\tools.ps1 -Start   # launch that CE; the plugin loads from its autorun and shows "MCP: Enabled"
+.\scripts\setup_tools.ps1 -Only native   # tools/native: dotnet (10.x), CheatEngine.Mcp; hooks the plugin into your Cheat Engine
+.\scripts\native\ce_start.ps1            # start Cheat Engine with the plugin; it shows "MCP: Enabled"
 ```
 
-`-Setup` expects Cheat Engine 7.7 in `tools/native/CheatEngine` — put it there, or pass `-CheatEngineSource <folder>` to have it copied — and downloads the rest. `-Start` sets `DOTNET_ROOT` for that CE only, which works because CE runs `asInvoker` — launched elevated it would lose the variable.
+Setup takes the first Cheat Engine 7.7 it finds in three places:
+1. the one GCM is set to use;
+2. the one an installer registered;
+3. the default folder.
+
+For a copy anywhere else, pass `-CheatEngineDir <folder>` once; it is used from then on, until `tools/native/cheat_engine.json` is deleted. With no Cheat Engine 7.7, setup says how to get one and stops.
+
+Setup changes one file in that Cheat Engine: it adds `autorun\gcm_mcp.lua`, which loads the plugin only when `ce_start.ps1` started Cheat Engine. Every other launch is untouched. If the folder is not writable, Windows asks for administrator rights for that one copy. A GCM update of Cheat Engine replaces its folder, file included; `ce_start.ps1` then says to run setup again.
+
+`ce_start.ps1` sets the plugin's environment for that one Cheat Engine. `DOTNET_ROOT` points it at `tools/native/dotnet`, and `DOTNET_ROLL_FORWARD=Major` moves Cheat Engine's own .NET host to .NET 10, which the plugin needs. Its `ce.runtimeconfig.json` asks for .NET 9, and the file itself is not edited. The variables only reach Cheat Engine because it runs `asInvoker`; launched elevated, it would lose them.
 
 `ce_mcp.py` drives the gateway over stdio, so a session without the MCP server registered can still use it, and scripts can batch calls:
 
@@ -76,7 +87,7 @@ The user is the game-state oracle, and every round trip costs them. Batch the ac
 - **Scaling a position step can compound.** If locomotion measures the speed the character actually moved and feeds it into the next step, any extra distance grows exponentially — even ×1.1. Look for the speed tunable instead, with a probe.
 - **Hooking a shared setter is dangerous** even with a vtable check when other callers pass unrelated values (placement, respawn). Hook the path the feature uses.
 - **Making the player immune is not god mode** if enemies read the same flag to decide whether to attack. Rejecting the damage where it arrives keeps their behaviour.
-- **A game crash wedges the plugin's leases** on the dead process; restart CE (`tools.ps1 -Start`) rather than fighting `runtime_release_resources`.
+- **A game crash wedges the plugin's leases** on the dead process; restart CE (`ce_start.ps1`) rather than fighting `runtime_release_resources`.
 - **Objects move on a checkpoint reload.** Re-resolve from the static root; never carry heap addresses across one.
 - **With Hyper-V on**, as it is on the maintainer's machine, CE's DBVM is unavailable. User-mode hardware breakpoints have been enough for single-player games.
 

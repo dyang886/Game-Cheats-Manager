@@ -54,7 +54,8 @@
 # (for cdp only) what the executable links:
 #
 #   none     TrainerBase only; no payload, nothing extra linked
-#   mono     Mono.cs -> Mono.dll, embedded with MonoBridge.dll (a build-order dep, never linked)
+#   mono     Mono.cs -> Mono.dll, embedded with MonoBridge.dll (a build-order dep, never linked);
+#            Mono.dll is checked against the game after every build (cmake/VerifyPayload.cmake)
 #   il2cpp   IL2CPP.cpp -> IL2CPP.dll against MinHook; adds il2cpp.cpp under IL2CPP_API
 #   ue       UE.cpp plus the game's Dumper-7 SDK -> UE.dll against MinHook
 #   cdp      no payload - drives the game over the DevTools protocol; links winhttp, ole32, comdlg32
@@ -337,6 +338,12 @@ function(add_trainer)
         LANGUAGE RC
         OBJECT_DEPENDS "${RC_DEPENDS}"
     )
+
+    # First of the POST_BUILD steps, so a payload that no longer fits the game stops the trainer
+    # short of bin/ and the registry.
+    if(ARG_RUNTIME STREQUAL "mono")
+        verify_mono_payload(${GAME_NAME} "${MONO_DLL}" "${TRAINER_DIR}/Mono.csproj")
+    endif()
 
     add_custom_command(TARGET ${GAME_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
