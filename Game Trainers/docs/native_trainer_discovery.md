@@ -78,7 +78,7 @@ The user is the game-state oracle, and every round trip costs them. Batch the ac
 - **Making the player immune is not god mode** if enemies read the same flag to decide whether to attack. Rejecting the damage where it arrives keeps their behaviour.
 - **A game crash wedges the plugin's leases** on the dead process; restart CE (`tools.ps1 -Start`) rather than fighting `runtime_release_resources`.
 - **Objects move on a checkpoint reload.** Re-resolve from the static root; never carry heap addresses across one.
-- **Hyper-V is on** on this machine, so CE's DBVM is unavailable. User-mode hardware breakpoints have been enough for single-player games.
+- **With Hyper-V on**, as it is on the maintainer's machine, CE's DBVM is unavailable. User-mode hardware breakpoints have been enough for single-player games.
 
 ---
 

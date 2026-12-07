@@ -10,8 +10,11 @@
         "Apply": "Apply",
         "God Mode": "God Mode",
         "Set Health": "Set Health",
+        "No Clip": "No Clip",
         "Infinite Ammo": "Infinite Ammo",
         "No Ability Recharge": "No Ability Recharge",
+        "Infinite Rerolls": "Infinite Rerolls",
+        "Infinite Banishes": "Infinite Banishes",
         "Set Coins": "Set Coins",
         "Set Nux": "Set Nux",
         "Set Adamantite": "Set Adamantite",
@@ -23,7 +26,12 @@
         "Move Speed Multiplier": "Move Speed Multiplier",
         "Vision Range Multiplier": "Vision Range Multiplier",
         "Collection Range Multiplier": "Collection Range Multiplier",
-        "XP Gain Multiplier": "XP Gain Multiplier"
+        "XP Gain Multiplier": "XP Gain Multiplier",
+        "Start Run With Stored Gun": "Start Run With Stored Gun",
+        "Start Run With Stored Gun Info": "Launch a run carrying a stored gun to start with a copy of its full build. Carry none to start with a copy of the drone platform's gun. The original stays where it was.",
+        "Bullet Size Multiplier": "Bullet Size Multiplier",
+        "Capture Speed Multiplier": "Capture Speed Multiplier",
+        "Capture Speed Multiplier Info": "Zones you stand in until their percentage completes fill this many times faster: capture crates (Havoc fuel cells too), drop zone beacons and upgrade shrine pillars."
     },
     "zh_CN": {
         "简体中文": "简体中文",
@@ -36,8 +44,11 @@
         "Apply": "应用",
         "God Mode": "无敌模式",
         "Set Health": "设置生命值",
+        "No Clip": "穿墙模式",
         "Infinite Ammo": "无限弹药",
         "No Ability Recharge": "技能无需充能",
+        "Infinite Rerolls": "无限重抽",
+        "Infinite Banishes": "无限放逐",
         "Set Coins": "设置金币",
         "Set Nux": "设置 Nux",
         "Set Adamantite": "设置精金",
@@ -49,6 +60,11 @@
         "Move Speed Multiplier": "移动速度倍率",
         "Vision Range Multiplier": "视野范围倍率",
         "Collection Range Multiplier": "拾取范围倍率",
-        "XP Gain Multiplier": "经验获取倍率"
+        "XP Gain Multiplier": "经验获取倍率",
+        "Start Run With Stored Gun": "使用已存武器开局",
+        "Start Run With Stored Gun Info": "手持一把已存放的武器出发，本局将以其完整构筑的副本开局；未手持武器时，则使用无人机平台上武器的副本。原武器保留在原处。",
+        "Bullet Size Multiplier": "子弹大小倍率",
+        "Capture Speed Multiplier": "占领速度倍率",
+        "Capture Speed Multiplier Info": "需要站在范围内等待进度完成的区域以此倍数加快：占领箱（包括 Havoc 燃料电池）、空投区信标和升级神殿石柱。"
     }
 }

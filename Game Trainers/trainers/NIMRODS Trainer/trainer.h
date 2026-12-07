@@ -27,6 +27,13 @@ public:
         return invokeCheat("SetHealth", {enable, value}, message);
     }
 
+    /// The hero walks through terrain - walls, trenches, mushrooms - and enemies alike; only the edge
+    /// of the map still stops it.
+    bool toggleNoClip(bool enable, std::string &message)
+    {
+        return invokeCheat("NoClip", {enable}, message);
+    }
+
     /// The gun in hand keeps a full magazine and reloads instantly should it run dry within a frame.
     bool toggleInfiniteAmmo(bool enable, std::string &message)
     {
@@ -37,6 +44,27 @@ public:
     bool toggleNoAbilityRecharge(bool enable, std::string &message)
     {
         return invokeCheat("NoAbilityRecharge", {enable}, message);
+    }
+
+    /// The upgrade screen's Reroll and Banish cost nothing: the count stays where it was, and one
+    /// already used up still shows one, so its button stays.
+    bool toggleInfiniteRerolls(bool enable, std::string &message)
+    {
+        return invokeCheat("InfiniteRerolls", {enable}, message);
+    }
+
+    bool toggleInfiniteBanishes(bool enable, std::string &message)
+    {
+        return invokeCheat("InfiniteBanishes", {enable}, message);
+    }
+
+    /// A run launched while this is on starts with a copy of a stored gun's whole build, at its own
+    /// level: the gun carried up to the deploy console - which drops it on the homeship floor - or
+    /// the drone platform's gun when none is carried. The original stays on the ship, so the drone
+    /// keeps its gun either way.
+    bool toggleStartWithStoredGun(bool enable, std::string &message)
+    {
+        return invokeCheat("StartWithStoredGun", {enable}, message);
     }
 
     /// Coins are the currency the game calls Creds.
@@ -79,6 +107,11 @@ public:
         return invokeCheat("BulletCountMultiplier", {enable, 0, value}, message);
     }
 
+    bool setBulletSizeMultiplier(bool enable, float value, std::string &message)
+    {
+        return invokeCheat("BulletSizeMultiplier", {enable, 0, value}, message);
+    }
+
     bool setCritChanceMultiplier(bool enable, float value, std::string &message)
     {
         return invokeCheat("CritChanceMultiplier", {enable, 0, value}, message);
@@ -102,6 +135,13 @@ public:
     bool setXPGainMultiplier(bool enable, float value, std::string &message)
     {
         return invokeCheat("XPGainMultiplier", {enable, 0, value}, message);
+    }
+
+    /// Not a stat: every zone filled by standing in it - capture crates, the Havoc fuel cell's
+    /// among them, drop zone beacons and upgrade shrine pillars - completes this many times faster.
+    bool setCaptureSpeedMultiplier(bool enable, float value, std::string &message)
+    {
+        return invokeCheat("CaptureSpeedMultiplier", {enable, 0, value}, message);
     }
 
 private:

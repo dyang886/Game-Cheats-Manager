@@ -5,6 +5,7 @@
 #   add_trainer(
 #       ARCH            x64
 #       RUNTIME         mono
+#       DATE            "2026.12.7"
 #       GAME_VERSION    "1.1.1"
 #       TRAINER_VERSION "1.0"
 #       WINDOW          800 600
@@ -19,6 +20,9 @@
 #
 #   ARCH             x64 or x86; a property of the game, not the trainer
 #   RUNTIME          how the trainer reaches the game - see below
+#   DATE             the trainer's release date, YYYY.M.D without leading zeros: the "version"
+#                    data/gcm_trainers.json lists it with. Bump it here, not in the registry - see
+#                    REGISTRY below.
 #   GAME_VERSION     version of the game this trainer was built against
 #   TRAINER_VERSION  version of the trainer itself
 #   WINDOW           window width and height
@@ -59,13 +63,28 @@
 # name and the window title's translations.json key, so deriving keeps those in step. A folder
 # cannot hold a colon, so "_" in the name stands for ": " and is restored for the title.
 #
+# ------------------------------------------------------------------------------------------------
+# REGISTRY
+#
+# data/gcm_trainers.json is the list GCM offers trainers from, and keeping it is the maintainer's
+# job. The script that does it lives in scripts/maintainer/, which is gitignored: a clone does not
+# have it, so its builds skip this step and never touch the file.
+#
+# Where the script is present, every Release build ends by recording the trainer through
+# scripts/maintainer/update_gcm_registry.py: the entry whose gcm_url is
+# "GCM/GCM Trainers/<folder>.exe" gets DATE as its version, and a trainer the registry does not
+# list yet is added among the GCM trainers at the top, in alphabetical order, under its name less
+# " Trainer" - which is why the folder has to end in it. "index" is renumbered 1..n with no gaps.
+# Debug builds leave the registry alone. The step runs on every Release build, up to date or not,
+# so a DATE bump alone is enough to record.
+#
 # Trainers predating this function set GAME_NAME / TRAINER_NAME / TRAINER_ARCH themselves and build
 # through their own CMakeLists.txt; nothing here touches them.
 
 function(add_trainer)
     cmake_parse_arguments(ARG
         "INFO_ICON;IL2CPP_API"
-        "ARCH;RUNTIME;GAME_VERSION;TRAINER_VERSION;COLUMN_ALIGN;ROW_GAP"
+        "ARCH;RUNTIME;DATE;GAME_VERSION;TRAINER_VERSION;COLUMN_ALIGN;ROW_GAP"
         "WINDOW;COLUMN_GAPS;SDK_SOURCES;TRANSLATION_EXTRA"
         ${ARGN})
 
@@ -80,11 +99,24 @@ function(add_trainer)
 
     # Validate the manifest.
     # DEFINED, not truthiness: CMake reads "0" as false, which would reject a gap or version of "0".
-    foreach(required ARCH RUNTIME GAME_VERSION TRAINER_VERSION WINDOW COLUMN_GAPS COLUMN_ALIGN ROW_GAP)
+    foreach(required ARCH RUNTIME DATE GAME_VERSION TRAINER_VERSION WINDOW COLUMN_GAPS COLUMN_ALIGN ROW_GAP)
         if(NOT DEFINED ARG_${required} OR ARG_${required} STREQUAL "")
             message(FATAL_ERROR "add_trainer(): ${required} is required for ${TRAINER_NAME}")
         endif()
     endforeach()
+
+    # The registry's own form, so a Release build cannot write a version it would not hold.
+    # update_gcm_registry.py also rejects a day the month does not have.
+    if(NOT ARG_DATE MATCHES "^[0-9][0-9][0-9][0-9]\\.([1-9]|1[0-2])\\.([1-9]|[12][0-9]|3[01])$")
+        message(FATAL_ERROR
+            "add_trainer(): DATE '${ARG_DATE}' for ${TRAINER_NAME} is not YYYY.M.D without leading zeros")
+    endif()
+
+    # The registry lists the game, not the trainer: "<Game> Trainer" is entered as "<Game>".
+    if(NOT TRAINER_DISPLAY_NAME MATCHES "^(.+) Trainer$")
+        message(FATAL_ERROR "add_trainer(): ${TRAINER_NAME} must be named \"<Game> Trainer\"")
+    endif()
+    set(REGISTRY_GAME_NAME "${CMAKE_MATCH_1}")
 
     if(NOT ARG_ARCH MATCHES "^(x64|x86)$")
         message(FATAL_ERROR "add_trainer(): unsupported ARCH '${ARG_ARCH}' (expected: x64, x86)")
@@ -315,4 +347,20 @@ function(add_trainer)
             "-outputresource:${CMAKE_BINARY_DIR}/bin/${TRAINER_NAME}/${TRAINER_NAME}.exe;1"
         COMMENT "Moving ${TRAINER_NAME}.exe to ${CMAKE_BINARY_DIR}/bin/${TRAINER_NAME} and embedding manifest"
     )
+
+    # Last, so only a build that got this far is recorded. The script keeps it to Release, and a
+    # clone, which has no scripts/maintainer/, gets no step at all - see REGISTRY above.
+    set(REGISTRY_SCRIPT "${CMAKE_SOURCE_DIR}/scripts/maintainer/update_gcm_registry.py")
+    if(EXISTS "${REGISTRY_SCRIPT}")
+        add_custom_command(TARGET ${GAME_NAME} POST_BUILD
+            COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
+                "${REGISTRY_SCRIPT}"
+                "${CMAKE_SOURCE_DIR}/data/gcm_trainers.json"
+                --game-name "${REGISTRY_GAME_NAME}"
+                --gcm-url "GCM/GCM Trainers/${TRAINER_NAME}.exe"
+                --version "${ARG_DATE}"
+                --configuration "$<CONFIG>"
+            VERBATIM
+        )
+    endif()
 endfunction()

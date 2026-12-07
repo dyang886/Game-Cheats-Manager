@@ -4,7 +4,28 @@ This is the process for building a new trainer in this repo. It is written for a
 
 Build every new trainer on the **new structure** — a manifest in `CMakeLists.txt` and an option list in `main.cpp`, with everything else shared. [Rhythm Doctor Trainer](../trainers/Rhythm%20Doctor%20Trainer/) is the reference implementation and exercises every UI pattern the framework has.
 
-Most folders in `trainers/` predate that structure and still carry their own hand-written `CMakeLists.txt`, `resources.rc`, `Directory.Build.props`, a checked-in `Mono.dll` and a checked-in font subset, with widget placement written out longhand in `main.cpp`. Those still build, and their `trainer.h` and payload files are the best reference you have for how to reach into a given runtime — read them freely. Do not copy their `main.cpp` or `CMakeLists.txt`, and do not convert them.
+Most folders in `trainers/` predate that structure and still carry their own hand-written `CMakeLists.txt`, `resources.rc` and `Directory.Build.props`, build their payload DLL and font subset into their own folder (gitignored, so a fresh clone has neither until it builds), and write widget placement out longhand in `main.cpp`. Those still build, and their `trainer.h` and payload files are the best reference you have for how to reach into a given runtime — read them freely. Do not copy their `main.cpp` or `CMakeLists.txt`, and do not convert them.
+
+---
+
+### What the build needs
+
+- Visual Studio 2022 with the C++ desktop workload (`build_trainers.ps1` generates for it), and CMake 3.15 or later on `PATH`
+- the .NET SDK, for `mono` payloads
+- a Python environment at `.venv` with the build's packages — the build runs it to subset fonts and prune UE SDKs:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r scripts\requirements.txt
+```
+
+**The repo is public, and a few things this doc mentions exist only on the maintainer's machine**, gitignored:
+
+- `tools/` — the dumpers and checkers. [Step 2](#step-2--determine-the-architecture-and-runtime-then-decide-whether-it-is-possible) lists the one each runtime needs; the payload check in [Step 6](#step-6--build-and-verify) is the maintainer's own.
+- `scripts/maintainer/` — publishing: keeping `data/gcm_trainers.json`, the list GCM offers trainers from. A clone builds without it and never touches that file; see `DATE` in [Step 3](#cmakeliststxt).
+- The games themselves. A `mono` payload compiles against the game's own assemblies, at the path in its `Mono.csproj` — for the existing trainers, the maintainer's install. To build one of those on another machine, point its `HintPath`s at your copy of the game first.
+
+Wherever a step depends on one of these, it says what a clone does instead.
 
 ---
 
@@ -98,6 +119,7 @@ Nothing else belongs in the folder. `resources.rc` is generated into the build t
 add_trainer(
     ARCH            x64
     RUNTIME         mono
+    DATE            "2026.12.7"
     GAME_VERSION    "1.1.1"
     TRAINER_VERSION "1.0"
     WINDOW          800 600
@@ -109,6 +131,10 @@ add_trainer(
 ```
 
 > **`GAME_VERSION` is the game's own version, and nothing else.** Sometimes it is easy — a Unity game usually carries it in `<Game>_Data/globalgamemanagers`, and a Steam install has a `buildid` in its `appmanifest_*.acf`. Often it is not: plenty of games only show their version on a title screen or an options menu, with nothing in the install directory that matches it. **When you cannot find it, ask the user to supply it** — they can read it off the running game in seconds. Never substitute something that merely looks like a version: the Unity or Unreal engine version, the Steam build id, or an assembly version are all the wrong number, and a trainer that claims to target "6000.3.10f1" tells the user nothing about whether it matches their copy of the game.
+
+> **`DATE` is the trainer's release date** — today's date, `YYYY.M.D` without leading zeros, for a new trainer and for every update you hand back. It is the version `data/gcm_trainers.json` — the list GCM offers trainers from — gives the trainer, and on the maintainer's machine a **Release build writes it there**: it adds the entry for a new trainer (among the GCM trainers at the top, alphabetically, `index` renumbered) or updates the version of an existing one. Change it in the manifest, never in the registry, which the next Release build would overwrite anyway.
+>
+> **In a clone, the registry is not your concern.** The script that writes it is in `scripts/maintainer/`, which is not in the public repo, so the build skips that step and leaves `gcm_trainers.json` alone. `DATE` is still required: set it all the same.
 
 `WINDOW 800 600` is what almost every trainer uses; take it as the house size and change it only if the user asks. Do not tune it to how full the window looks.
 
@@ -205,7 +231,8 @@ Beyond your own option labels, the framework itself needs these keys:
 ```powershell
 .\build_trainers.ps1 -Trainer "<Game> Trainer" -Configuration Release
 .\build_trainers.ps1 -List            # what the discovery glob found
-.\build_trainers.ps1 -All             # everything, both architectures
+.\build_trainers.ps1 -All             # everything, both architectures; a trainer that fails is
+                                      # reported at the end, and the rest still build
 ```
 
 Build **Debug and Release** before calling it done; they have diverged before. The executable lands in `build/bin/<Game> Trainer/`.
@@ -217,11 +244,11 @@ For `mono`, **check the payload against the game** after the build:
 .\tools\mono\verify_payload.ps1 -Payload <Mono.dll> -Managed "<Game>_Data\Managed"   # anything else
 ```
 
-It resolves every type and member `Mono.dll` references against the game's `Managed` folder — the folder `Mono.csproj`'s `HintPath`s point at — and nothing else, and lists whatever is not there. A wrong target framework shows up as a missing `netstandard.dll`, with the fix printed beneath; a stripped member shows up by its full signature. Neither is visible at build time, and both are certain failures in-game, so it must end on `OK` (exit code 0) before the trainer goes to the user. It finds both the `add_trainer()` build output and the `Mono.dll` older trainers check in, so it works on those too — and a game update that removes something an existing trainer uses shows up the same way.
+It resolves every type and member `Mono.dll` references against the game's `Managed` folder — the folder `Mono.csproj`'s `HintPath`s point at — and nothing else, and lists whatever is not there. A wrong target framework shows up as a missing `netstandard.dll`, with the fix printed beneath; a stripped member shows up by its full signature. Neither is visible at build time, and both are certain failures in-game, so it must end on `OK` (exit code 0) before the trainer goes to the user. It finds both the `add_trainer()` build output and the `Mono.dll` older trainers build into their own folder, so it works on those too — and a game update that removes something an existing trainer uses shows up the same way.
 
-Like everything under `tools/`, the script is local to this machine and not in git.
+Like everything under `tools/`, the script is the maintainer's own and not in git. **A clone does not have it**, and nothing replaces it: what it catches stays invisible until the trainer runs. Get the target framework right from the table in [The payload](#the-payload), keep to plain arithmetic over BCL helpers, and say in your report that the payload was not checked against the game, so the user knows to try every cheat.
 
-Then confirm the source folder is still clean — `git status` should show your seven files and nothing else. A stray `bin/`, `obj/` or `Mono.dll` in the trainer folder means an IDE design-time build leaked into it.
+Then confirm the source folder is still clean — `git status` should show your seven files and nothing else, plus, on the maintainer's machine, `data/gcm_trainers.json` after a Release build. A stray `bin/`, `obj/` or `Mono.dll` in the trainer folder means an IDE design-time build leaked into it.
 
 > ### ⚠ Do not run the trainer
 >
@@ -242,10 +269,10 @@ Then confirm the source folder is still clean — `git status` should show your 
 3. `none` runtime → [native_trainer_discovery.md](native_trainer_discovery.md): every cheat proven live, CE patches released, `verify_aobs.py` clean
 4. Dump tool run, artifacts left inside the game's install directory
 5. Folder created with the seven files, named `<Game Name> Trainer`, `_` for any `": "`
-6. Manifest complete — every required field explicit
+6. Manifest complete — every required field explicit, `DATE` today's
 7. `main.cpp` is the option list only; decisions live in `trainer.h`
 8. Every failure path carries its real reason through to the alert
 9. `translations.json` complete in both languages, framework keys included
-10. Debug and Release both build; source folder clean
-11. `mono` → `Mono.csproj` targets the game's .NET level, and `tools\mono\verify_payload.ps1` ends on `OK`
+10. Debug and Release both build; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
+11. `mono` → `Mono.csproj` targets the game's .NET level, and `tools\mono\verify_payload.ps1` ends on `OK` (in a clone, which lacks it: the report says the payload was not checked)
 12. Trainer not launched; layout and behaviour handed to the user to confirm

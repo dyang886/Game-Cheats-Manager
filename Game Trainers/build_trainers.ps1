@@ -17,6 +17,12 @@ $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $buildDir = Join-Path $scriptDir "build"
+# The trainer built last, by folder, so pressing Enter at the menu builds it again.
+$lastTrainerFile = Join-Path $buildDir "last_trainer.txt"
+# -All: each trainer's MSBuild errors, one file per target, quoted in the summary.
+$logDir = Join-Path $buildDir "logs"
+# -All: every trainer's outcome, for the summary at the end.
+$buildResults = [System.Collections.Generic.List[object]]::new()
 
 function Get-CMakeSetValue {
     param(
@@ -72,6 +78,28 @@ function Get-Trainers {
             }
         } |
         Sort-Object Name
+}
+
+function Get-LastTrainer {
+    param([array]$Trainers)
+
+    if (-not (Test-Path -LiteralPath $lastTrainerFile)) {
+        return $null
+    }
+
+    $folder = Get-Content -LiteralPath $lastTrainerFile -TotalCount 1
+    if ([string]::IsNullOrWhiteSpace($folder)) {
+        return $null
+    }
+
+    return $Trainers | Where-Object { $_.Folder -ieq $folder.Trim() } | Select-Object -First 1
+}
+
+function Save-LastTrainer {
+    param([object]$TrainerInfo)
+
+    New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
+    Set-Content -LiteralPath $lastTrainerFile -Value $TrainerInfo.Folder -Encoding UTF8
 }
 
 function Get-Platform {
@@ -171,10 +199,16 @@ function Resolve-Trainer {
         throw "Trainer not found: $Query"
     }
 
+    $last = Get-LastTrainer $Trainers
+    $prompt = if ($last) { "Select trainer [Enter = $($last.Name)]" } else { "Select trainer" }
+
     while ($true) {
         Show-TrainerMenu $Trainers
-        $selection = Read-Host "Select trainer"
+        $selection = Read-Host $prompt
         if ([string]::IsNullOrWhiteSpace($selection)) {
+            if ($last) {
+                return $last
+            }
             continue
         }
 
@@ -281,15 +315,123 @@ function Build-ForArchitecture {
     $TrainersForArch | ForEach-Object { Write-Host "  - $($_.Name)" }
     Write-Host ""
 
-    Configure-Build $platform
-
-    cmake --build "$buildDir" --config $Configuration --parallel
-    if ($LASTEXITCODE -ne 0) {
-        throw "Build failed for $Architecture."
+    # A failed configure leaves nothing to build for this architecture; the other one still runs.
+    try {
+        Configure-Build $platform
+    }
+    catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        foreach ($trainerInfo in $TrainersForArch) {
+            Add-BuildResult $trainerInfo $false $null "CMake configure failed for $Architecture"
+        }
+        Write-Host ""
+        return
     }
 
-    Write-Host "Build successful for $Architecture trainers." -ForegroundColor Green
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+
+    # One target at a time, so a trainer that fails is recorded and the rest still build: a single
+    # ALL_BUILD is abandoned at the first failure. MSBuild also writes each trainer's errors to a
+    # file, so the summary can quote them without capturing (and decolouring) the console output.
+    $position = 0
+    foreach ($trainerInfo in $TrainersForArch) {
+        $position++
+        Write-Host ("--- [{0}/{1}] {2} ---" -f $position, $TrainersForArch.Count, $trainerInfo.Name) -ForegroundColor Cyan
+
+        $errorLog = Join-Path $logDir "$($trainerInfo.Target).errors.log"
+        Remove-Item -LiteralPath $errorLog -Force -ErrorAction SilentlyContinue
+
+        cmake --build "$buildDir" --target $trainerInfo.Target --config $Configuration --parallel -- "/flp:logfile=$errorLog;errorsonly"
+        $succeeded = ($LASTEXITCODE -eq 0)
+        Add-BuildResult $trainerInfo $succeeded $errorLog $null
+
+        if (-not $succeeded) {
+            Write-Host "FAILED: $($trainerInfo.Name) - continuing with the rest." -ForegroundColor Red
+        }
+        Write-Host ""
+    }
+}
+
+function Add-BuildResult {
+    param(
+        [object]$TrainerInfo,
+        [bool]$Succeeded,
+        [string]$ErrorLog,
+        [string]$Reason
+    )
+
+    $buildResults.Add([pscustomobject]@{
+        Trainer = $TrainerInfo
+        Succeeded = $Succeeded
+        ErrorLog = $ErrorLog
+        Reason = $Reason
+    })
+}
+
+function Get-ErrorLines {
+    # The first few distinct errors MSBuild logged, shortened: file name rather than full path, and
+    # without the trailing [project] MSBuild appends to every line.
+    param([string]$ErrorLog)
+
+    if (-not $ErrorLog -or -not (Test-Path -LiteralPath $ErrorLog)) {
+        return @()
+    }
+
+    $lines = Get-Content -LiteralPath $ErrorLog |
+        Where-Object { $_ -match ': error ' } |
+        ForEach-Object {
+            # A custom build step (dotnet, a Python script) that failed: MSBuild logs its whole
+            # command line, one error per line, and the reason is in the step's own output.
+            if ($_ -match 'error MSB3073') {
+                return "error MSB3073: a build step's command failed - its own output above says why"
+            }
+            # One [project] per MSBuild level: a dotnet error carries the .csproj and the .vcxproj.
+            $line = $_ -replace '(\s*\[[^\[\]]+\.(vcxproj|csproj)\])+\s*$', ''
+            $line = $line -replace '^\s*(?:[^:]*:)?[^(]*[\\/]([^\\/(]+\(\d+(?:,\d+)?\)): ', '$1: '
+            if ($line.Length -gt 180) { $line = $line.Substring(0, 177) + "..." }
+            $line.Trim()
+        } |
+        Select-Object -Unique
+
+    return @($lines | Select-Object -First 3)
+}
+
+function Write-BuildSummary {
+    $failed = @($buildResults | Where-Object { -not $_.Succeeded })
+
+    Write-Host "=== Build Summary ($Configuration) ===" -ForegroundColor Cyan
+    foreach ($result in $buildResults) {
+        $status = if ($result.Succeeded) { "ok" } else { "FAILED" }
+        $color = if ($result.Succeeded) { "Green" } else { "Red" }
+        Write-Host ("  {0,-7}" -f $status) -NoNewline -ForegroundColor $color
+        Write-Host ("[{0}] {1}" -f $result.Trainer.Architecture, $result.Trainer.Name)
+    }
     Write-Host ""
+
+    if ($failed.Count -eq 0) {
+        Write-Host "All $($buildResults.Count) trainers built successfully." -ForegroundColor Green
+        return
+    }
+
+    Write-Host "$($buildResults.Count - $failed.Count) of $($buildResults.Count) trainers built; $($failed.Count) failed:" -ForegroundColor Red
+    foreach ($result in $failed) {
+        Write-Host ""
+        Write-Host "  $($result.Trainer.Name) [$($result.Trainer.Architecture)]" -ForegroundColor Red
+        if ($result.Reason) {
+            Write-Host "    $($result.Reason)" -ForegroundColor DarkGray
+            continue
+        }
+
+        $errors = @(Get-ErrorLines $result.ErrorLog)
+        if ($errors.Count -eq 0) {
+            Write-Host "    no MSBuild error recorded - see that trainer's output above" -ForegroundColor DarkGray
+        }
+        else {
+            $errors | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+            $relative = $result.ErrorLog.Substring($scriptDir.Length).TrimStart('\', '/')
+            Write-Host "    all errors: $relative" -ForegroundColor DarkGray
+        }
+    }
 }
 
 $trainers = @(Get-Trainers | Sort-Object @{ Expression = { if ($_.Architecture -eq "x64") { 0 } else { 1 } } }, Name)
@@ -311,10 +453,13 @@ if ($All) {
     Build-ForArchitecture "x86" @($trainers | Where-Object { $_.Architecture -eq "x86" })
     Build-ForArchitecture "x64" @($trainers | Where-Object { $_.Architecture -eq "x64" })
 
-    Write-Host "=== Build Complete ===" -ForegroundColor Green
-    Write-Host "All trainers built successfully."
+    Write-BuildSummary
+    if (@($buildResults | Where-Object { -not $_.Succeeded }).Count -gt 0) {
+        exit 1
+    }
     return
 }
 
 $selected = Resolve-Trainer $trainers $Trainer
+Save-LastTrainer $selected
 Build-Trainer $selected

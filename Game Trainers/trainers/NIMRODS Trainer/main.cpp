@@ -15,6 +15,12 @@ void register_cheats(TrainerUI &ui)
     );
 
     ui.toggle(
+        "No Clip",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.toggleNoClip(enable, message); }
+    );
+
+    ui.toggle(
         "Infinite Ammo",
         [](Trainer &t, bool enable, const Value &, std::string &message)
         { return t.toggleInfiniteAmmo(enable, message); }
@@ -24,6 +30,25 @@ void register_cheats(TrainerUI &ui)
         "No Ability Recharge",
         [](Trainer &t, bool enable, const Value &, std::string &message)
         { return t.toggleNoAbilityRecharge(enable, message); }
+    );
+
+    ui.toggle(
+        "Infinite Rerolls",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.toggleInfiniteRerolls(enable, message); }
+    );
+
+    ui.toggle(
+        "Infinite Banishes",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.toggleInfiniteBanishes(enable, message); }
+    );
+
+    ui.toggle(
+        "Start Run With Stored Gun",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.toggleStartWithStoredGun(enable, message); },
+        "Start Run With Stored Gun Info"
     );
 
     ui.toggle(
@@ -71,6 +96,12 @@ void register_cheats(TrainerUI &ui)
     );
 
     ui.toggle(
+        "Bullet Size Multiplier", FloatInput("2", "0.1", "100"),
+        [](Trainer &t, bool enable, const Value &value, std::string &message)
+        { return t.setBulletSizeMultiplier(enable, value.f(), message); }
+    );
+
+    ui.toggle(
         "Critical Chance Multiplier", FloatInput("2", "0.1", "100"),
         [](Trainer &t, bool enable, const Value &value, std::string &message)
         { return t.setCritChanceMultiplier(enable, value.f(), message); }
@@ -98,5 +129,12 @@ void register_cheats(TrainerUI &ui)
         "XP Gain Multiplier", FloatInput("2", "0.1", "100"),
         [](Trainer &t, bool enable, const Value &value, std::string &message)
         { return t.setXPGainMultiplier(enable, value.f(), message); }
+    );
+
+    ui.toggle(
+        "Capture Speed Multiplier", FloatInput("2", "0.1", "100"),
+        [](Trainer &t, bool enable, const Value &value, std::string &message)
+        { return t.setCaptureSpeedMultiplier(enable, value.f(), message); },
+        "Capture Speed Multiplier Info"
     );
 }

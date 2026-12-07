@@ -124,11 +124,12 @@ DO_API(int64_t, il2cpp_gc_get_used_size, ());
 DO_API(int64_t, il2cpp_gc_get_heap_size, ());
 DO_API(void, il2cpp_gc_wbarrier_set_field, (Il2CppObject* obj, void** targetAddress, void* object));
 
-// gchandle
-DO_API(uint32_t, il2cpp_gchandle_new, (Il2CppObject* obj, bool pinned));
-DO_API(uint32_t, il2cpp_gchandle_new_weakref, (Il2CppObject* obj, bool track_resurrection));
-DO_API(Il2CppObject*, il2cpp_gchandle_get_target, (uint32_t gchandle));
-DO_API(void, il2cpp_gchandle_free, (uint32_t gchandle));
+// gchandle - pointer-sized: Unity 2021.2+ hands out an Il2CppGCHandle (void*), which a uint32_t
+// would cut in half on x64; the older uint32_t handles fit in it unchanged.
+DO_API(uintptr_t, il2cpp_gchandle_new, (Il2CppObject* obj, bool pinned));
+DO_API(uintptr_t, il2cpp_gchandle_new_weakref, (Il2CppObject* obj, bool track_resurrection));
+DO_API(Il2CppObject*, il2cpp_gchandle_get_target, (uintptr_t gchandle));
+DO_API(void, il2cpp_gchandle_free, (uintptr_t gchandle));
 
 // liveness
 DO_API(void*, il2cpp_unity_liveness_calculation_begin, (Il2CppClass* filter, int max_object_count, il2cpp_register_object_callback callback, void* userdata, il2cpp_WorldChangedCallback onWorldStarted, il2cpp_WorldChangedCallback onWorldStopped));
