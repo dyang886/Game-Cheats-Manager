@@ -3,7 +3,9 @@
         "English": "English",
         "Please run the game first.": "Please run the game first.",
         "Failed to activate.": "Failed to activate.",
-        "Failed to activate/deactivate.": "Failed to activate/deactivate.",
+        "Failed to activate / deactivate.": "Failed to activate/deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "The level was left before the line started moving.": "The level was left before the line started moving.",
         "Process Name:": "Process Name:",
         "Process ID:": "Process ID:",
         "Dancing Line Trainer": "Dancing Line Trainer",
@@ -12,13 +14,18 @@
         "Set Notes": "Set Notes",
         "Finish Level Perfectly": "Finish Level Perfectly",
         "Unlock All Skins and Decorations": "Unlock All Skins and Decorations",
-        "No Collision": "No Collision"
+        "No Collision": "No Collision",
+        "Please start a level first.": "Please start a level first.",
+        "The game has not loaded the star count yet.": "The game has not loaded the star count yet.",
+        "Please open the skins tab in the store first.": "Please open the skins tab in the store first."
     },
     "zh_CN": {
         "简体中文": "简体中文",
         "Please run the game first.": "请先运行游戏。",
         "Failed to activate.": "激活失败。",
-        "Failed to activate/deactivate.": "激活/停用失败。",
+        "Failed to activate / deactivate.": "激活/停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "The level was left before the line started moving.": "线条开始移动前已离开关卡。",
         "Process Name:": "进程名称：",
         "Process ID:": "进程 ID:",
         "Dancing Line Trainer": "《跳舞的线》修改器",
@@ -27,6 +34,9 @@
         "Set Notes": "设置音符",
         "Finish Level Perfectly": "完美通关",
         "Unlock All Skins and Decorations": "解锁所有皮肤与装饰",
-        "No Collision": "无碰撞"
+        "No Collision": "无碰撞",
+        "Please start a level first.": "请先进入关卡。",
+        "The game has not loaded the star count yet.": "游戏尚未加载星星数量。",
+        "Please open the skins tab in the store first.": "请先在商店中打开皮肤标签页。"
     }
 }

@@ -3,6 +3,9 @@
 // The trainer executable injects this DLL and calls the exported functions below on
 // remote threads. Those threads only record the requested state; every game-side write
 // happens inside a detour, which runs on the game's own runtime-attached thread.
+// Each export answers through gcm::Serve() (NativePayload.h): "OK", or the reason it refused - for these
+// cheats, a hook that could not go in or a name this version of the game no longer has,
+// which is kept from the first call so every later one can say so.
 //
 // Always Day
 //   The world clock is Enviro 3. Enviro.EnviroTimeModule.UpdateModule() advances the
@@ -21,13 +24,19 @@
 //
 // No Tripping
 //   Landing from too high makes PlayerFaller sit you down, drop what you were holding and
-//   daze you for sitPauseDuration. That whole reaction is inlined into PlayerFaller.Update()
-//   behind the game's own `ignoreFalling` debug flag, and it is the only path into it -
-//   the standalone TriggerFall() has no callers. So the detour just raises ignoreFalling
-//   for the duration of the tick and puts it back afterwards.
-//   The fall *measurement* (heightLastGrounded, isInDanger) happens before that flag is
-//   read, and remote players' trips arrive through PlayerNetworking -> ProcessRemoteFall(),
-//   which is untouched, so applying this to every faller costs other players nothing.
+//   daze you for sitPauseDuration. PlayerFaller.Update() is the only way in: it calls
+//   TriggerFall() (in 1.4.8 that reaction was inlined there instead), and everything after
+//   the fall test - the TriggerFall() call, the fall sound and animation - sits behind the
+//   game's own `ignoreFalling` debug flag. So the detour raises ignoreFalling for the
+//   duration of the tick and puts it back afterwards.
+//   That flag also skips every write of heightLastGrounded, the height the next landing is
+//   measured from, which would stay at the height the cheat was switched on at: switch it
+//   off lower down and the next landing trips you on the spot. So the detour also calls the
+//   game's own ClearNextFall() first, which disarms that height (-1e6) - the fall test at
+//   the top of Update() then never finds you in danger, and once the cheat is off the first
+//   grounded tick takes the height afresh.
+//   Remote players' trips arrive through PlayerNetworking -> ProcessRemoteFall(), which is
+//   untouched, so applying this to every faller costs other players nothing.
 //
 // Jump Height Multiplier
 //   PlayerJumper.LocalFixedUpdate() is inlined into PlayerMover.LocalFixedUpdate() (it has
@@ -49,7 +58,9 @@
 #pragma warning(disable : 4703)
 #pragma warning(disable : 4996)
 
-#include <iostream>
+#include <cstring>
+#include <string>
+#include "NativePayload.h"
 #include "il2cpp/il2cpp.h"
 
 using namespace IL2CPP;
@@ -77,6 +88,7 @@ const char *GET_FORWARD_SPEED_METHOD = "GetForwardSpeed";
 const char *LOCAL_FIXED_UPDATE_METHOD = "LocalFixedUpdate";
 const char *UPDATE_METHOD = "Update";
 const char *UPDATE_MODULE_METHOD = "UpdateModule";
+const char *CLEAR_NEXT_FALL_METHOD = "ClearNextFall";
 
 // Fields
 const char *SETTINGS_FIELD = "Settings";            // EnviroTimeModule -> EnviroTime
@@ -94,6 +106,7 @@ const char *MAX_UPWARDS_VELOCITY_FIELD = "maxUpwardsVelocity"; // PlayerTunings
 typedef float (*GetForwardSpeed_t)(void *instance, const void *method);
 typedef void (*UpdateModule_t)(void *instance, const void *method);
 typedef void (*FallerUpdate_t)(void *instance, const void *method);
+typedef void (*ClearNextFall_t)(void *instance, const void *method);
 typedef void (*LocalFixedUpdate_t)(void *instance, float *velY, const void *method);
 
 // The hour Always Day pins the world clock to.
@@ -118,6 +131,12 @@ HOOK *update_module_hook = nullptr;
 HOOK *faller_update_hook = nullptr;
 HOOK *local_fixed_update_hook = nullptr;
 
+// Why each cheat's hook is missing; set whenever the hook above is left null.
+std::string g_AlwaysDayError;
+std::string g_MovementSpeedError;
+std::string g_JumpHeightError;
+std::string g_NoTrippingError;
+
 size_t g_SettingsOffset = 0;
 size_t g_SecSerialOffset = 0;
 size_t g_MinSerialOffset = 0;
@@ -125,6 +144,8 @@ size_t g_HourSerialOffset = 0;
 bool g_TimeOffsetsResolved = false;
 
 size_t g_IgnoreFallingOffset = 0;
+ClearNextFall_t g_ClearNextFall = nullptr;
+const METHOD *g_ClearNextFallMethod = nullptr;
 bool g_IgnoreFallingResolved = false;
 
 size_t g_PcOffset = 0;
@@ -224,7 +245,8 @@ void Detour_LocalFixedUpdate(void *instance, float *velY, const void *method)
     }
 }
 
-/** Per-player fall bookkeeping - raise the game's own ignoreFalling flag for this tick. */
+/** Per-player fall bookkeeping - disarm the next fall and raise the game's own ignoreFalling
+ *  flag for this tick. */
 void Detour_FallerUpdate(void *instance, const void *method)
 {
     bool *ignoreFalling = nullptr;
@@ -232,6 +254,8 @@ void Detour_FallerUpdate(void *instance, const void *method)
 
     if (g_NoTripping && instance && g_IgnoreFallingResolved)
     {
+        g_ClearNextFall(instance, g_ClearNextFallMethod);
+
         ignoreFalling = reinterpret_cast<bool *>(static_cast<char *>(instance) + g_IgnoreFallingOffset);
         previous = *ignoreFalling;
         *ignoreFalling = true;
@@ -254,44 +278,78 @@ void Detour_FallerUpdate(void *instance, const void *method)
 // Initialization
 // =============================================================
 
+/** The reason a cheat gives when names it needs are gone from this version of the game. */
+std::string NotFound(const std::string &names)
+{
+    return "Not found in this version of the game: " + names;
+}
+
+/** The lookups below add what they cannot find to one list, so a game update that renames
+ *  several names is reported in full rather than one name per attempt. */
+void AddMissing(std::string &missing, const std::string &name)
+{
+    missing += missing.empty() ? name : ", " + name;
+}
+
+CLASS *FindClass(NAMESPACE *ns, const char *className, std::string &missing)
+{
+    CLASS *cls = ns->Class(className);
+    if (!cls)
+        AddMissing(missing, className);
+    return cls;
+}
+
+/** A member of a class that is itself missing is not listed a second time. */
+FIELD *FindField(CLASS *cls, const char *className, const char *fieldName, std::string &missing)
+{
+    if (!cls)
+        return nullptr;
+
+    FIELD *field = cls->Field(fieldName);
+    if (!field)
+        AddMissing(missing, std::string(className) + "." + fieldName);
+    return field;
+}
+
+METHOD *FindMethod(CLASS *cls, const char *className, const char *methodName, int paramCount, std::string &missing)
+{
+    if (!cls)
+        return nullptr;
+
+    METHOD *method = cls->Method(methodName, paramCount);
+    if (!method)
+        AddMissing(missing, std::string(className) + "." + methodName);
+    return method;
+}
+
 /** Reads the EnviroTime field offsets and hooks the clock tick */
 void InitializeAlwaysDay(MEMORY &memory)
 {
     auto assembly = IL2CPP::Assembly(ENVIRO_ASSEMBLY);
     if (!assembly)
     {
-        std::cout << "[!] Failed to find assembly: " << ENVIRO_ASSEMBLY << "\n";
+        g_AlwaysDayError = NotFound(ENVIRO_ASSEMBLY);
         return;
     }
 
     auto ns = assembly->Namespace(ENVIRO_NAMESPACE);
     if (!ns)
     {
-        std::cout << "[!] Failed to find namespace: " << ENVIRO_NAMESPACE << "\n";
+        g_AlwaysDayError = NotFound(ENVIRO_NAMESPACE);
         return;
     }
 
-    auto timeModuleClass = ns->Class(ENVIRO_TIME_MODULE_CLASS);
-    if (!timeModuleClass)
+    std::string missing;
+    auto timeModuleClass = FindClass(ns, ENVIRO_TIME_MODULE_CLASS, missing);
+    auto timeClass = FindClass(ns, ENVIRO_TIME_CLASS, missing);
+    auto settingsField = FindField(timeModuleClass, ENVIRO_TIME_MODULE_CLASS, SETTINGS_FIELD, missing);
+    auto secField = FindField(timeClass, ENVIRO_TIME_CLASS, SEC_SERIAL_FIELD, missing);
+    auto minField = FindField(timeClass, ENVIRO_TIME_CLASS, MIN_SERIAL_FIELD, missing);
+    auto hourField = FindField(timeClass, ENVIRO_TIME_CLASS, HOUR_SERIAL_FIELD, missing);
+    auto updateModule = FindMethod(timeModuleClass, ENVIRO_TIME_MODULE_CLASS, UPDATE_MODULE_METHOD, 0, missing);
+    if (!missing.empty())
     {
-        std::cout << "[!] Failed to find class: " << ENVIRO_TIME_MODULE_CLASS << "\n";
-        return;
-    }
-
-    auto timeClass = ns->Class(ENVIRO_TIME_CLASS);
-    if (!timeClass)
-    {
-        std::cout << "[!] Failed to find class: " << ENVIRO_TIME_CLASS << "\n";
-        return;
-    }
-
-    auto settingsField = timeModuleClass->Field(SETTINGS_FIELD);
-    auto secField = timeClass->Field(SEC_SERIAL_FIELD);
-    auto minField = timeClass->Field(MIN_SERIAL_FIELD);
-    auto hourField = timeClass->Field(HOUR_SERIAL_FIELD);
-    if (!settingsField || !secField || !minField || !hourField)
-    {
-        std::cout << "[!] Failed to resolve the Enviro clock fields.\n";
+        g_AlwaysDayError = NotFound(missing);
         return;
     }
 
@@ -301,22 +359,15 @@ void InitializeAlwaysDay(MEMORY &memory)
     g_HourSerialOffset = hourField->Offset();
     g_TimeOffsetsResolved = true;
 
-    auto updateModule = timeModuleClass->Method(UPDATE_MODULE_METHOD, 0);
-    if (!updateModule)
-    {
-        std::cout << "[!] Failed to find method: " << UPDATE_MODULE_METHOD << "\n";
-        return;
-    }
-
     update_module_hook = updateModule->Hook<UpdateModule_t>(memory, Detour_UpdateModule);
     if (!update_module_hook || !update_module_hook->active)
     {
-        std::cout << "[!] Failed to hook " << UPDATE_MODULE_METHOD << ".\n";
+        g_AlwaysDayError = std::string("Failed to hook ") + ENVIRO_TIME_MODULE_CLASS + "." + UPDATE_MODULE_METHOD + ".";
         update_module_hook = nullptr;
         return;
     }
 
-    std::cout << "[+] Always Day ready.\n";
+    gcm::Log() << "[+] Always Day ready.";
 }
 
 /** Hooks the local player's forward speed getter */
@@ -325,40 +376,35 @@ void InitializeMovementSpeed(MEMORY &memory)
     auto assembly = IL2CPP::Assembly(GAME_ASSEMBLY);
     if (!assembly)
     {
-        std::cout << "[!] Failed to find assembly: " << GAME_ASSEMBLY << "\n";
+        g_MovementSpeedError = NotFound(GAME_ASSEMBLY);
         return;
     }
 
     auto ns = assembly->Namespace(GAME_NAMESPACE);
     if (!ns)
     {
-        std::cout << "[!] Failed to find the global namespace.\n";
+        g_MovementSpeedError = NotFound("the global namespace");
         return;
     }
 
-    auto moverClass = ns->Class(PLAYER_MOVER_CLASS);
-    if (!moverClass)
+    std::string missing;
+    auto moverClass = FindClass(ns, PLAYER_MOVER_CLASS, missing);
+    auto getForwardSpeed = FindMethod(moverClass, PLAYER_MOVER_CLASS, GET_FORWARD_SPEED_METHOD, 0, missing);
+    if (!missing.empty())
     {
-        std::cout << "[!] Failed to find class: " << PLAYER_MOVER_CLASS << "\n";
-        return;
-    }
-
-    auto getForwardSpeed = moverClass->Method(GET_FORWARD_SPEED_METHOD, 0);
-    if (!getForwardSpeed)
-    {
-        std::cout << "[!] Failed to find method: " << GET_FORWARD_SPEED_METHOD << "\n";
+        g_MovementSpeedError = NotFound(missing);
         return;
     }
 
     get_forward_speed_hook = getForwardSpeed->Hook<GetForwardSpeed_t>(memory, Detour_GetForwardSpeed);
     if (!get_forward_speed_hook || !get_forward_speed_hook->active)
     {
-        std::cout << "[!] Failed to hook " << GET_FORWARD_SPEED_METHOD << ".\n";
+        g_MovementSpeedError = std::string("Failed to hook ") + PLAYER_MOVER_CLASS + "." + GET_FORWARD_SPEED_METHOD + ".";
         get_forward_speed_hook = nullptr;
         return;
     }
 
-    std::cout << "[+] Movement Speed Multiplier ready.\n";
+    gcm::Log() << "[+] Movement Speed Multiplier ready.";
 }
 
 /** Reads the jump-queue field chain and hooks the local player's movement step */
@@ -367,35 +413,31 @@ void InitializeJumpHeight(MEMORY &memory)
     auto assembly = IL2CPP::Assembly(GAME_ASSEMBLY);
     if (!assembly)
     {
-        std::cout << "[!] Failed to find assembly: " << GAME_ASSEMBLY << "\n";
+        g_JumpHeightError = NotFound(GAME_ASSEMBLY);
         return;
     }
 
     auto ns = assembly->Namespace(GAME_NAMESPACE);
     if (!ns)
     {
-        std::cout << "[!] Failed to find the global namespace.\n";
+        g_JumpHeightError = NotFound("the global namespace");
         return;
     }
 
-    auto moverClass = ns->Class(PLAYER_MOVER_CLASS);
-    auto characterClass = ns->Class(PLAYER_CHARACTER_CLASS);
-    auto jumperClass = ns->Class(PLAYER_JUMPER_CLASS);
-    auto tuningsClass = ns->Class(PLAYER_TUNINGS_CLASS);
-    if (!moverClass || !characterClass || !jumperClass || !tuningsClass)
+    std::string missing;
+    auto moverClass = FindClass(ns, PLAYER_MOVER_CLASS, missing);
+    auto characterClass = FindClass(ns, PLAYER_CHARACTER_CLASS, missing);
+    auto jumperClass = FindClass(ns, PLAYER_JUMPER_CLASS, missing);
+    auto tuningsClass = FindClass(ns, PLAYER_TUNINGS_CLASS, missing);
+    auto pcField = FindField(moverClass, PLAYER_MOVER_CLASS, PC_FIELD, missing);
+    auto jumperField = FindField(characterClass, PLAYER_CHARACTER_CLASS, JUMPER_FIELD, missing);
+    auto jumpInQueueField = FindField(jumperClass, PLAYER_JUMPER_CLASS, JUMP_IN_QUEUE_FIELD, missing);
+    auto tuningsField = FindField(characterClass, PLAYER_CHARACTER_CLASS, TUNINGS_FIELD, missing);
+    auto maxUpwardsVelocityField = FindField(tuningsClass, PLAYER_TUNINGS_CLASS, MAX_UPWARDS_VELOCITY_FIELD, missing);
+    auto localFixedUpdate = FindMethod(moverClass, PLAYER_MOVER_CLASS, LOCAL_FIXED_UPDATE_METHOD, 1, missing);
+    if (!missing.empty())
     {
-        std::cout << "[!] Failed to resolve the player movement classes.\n";
-        return;
-    }
-
-    auto pcField = moverClass->Field(PC_FIELD);
-    auto jumperField = characterClass->Field(JUMPER_FIELD);
-    auto jumpInQueueField = jumperClass->Field(JUMP_IN_QUEUE_FIELD);
-    auto tuningsField = characterClass->Field(TUNINGS_FIELD);
-    auto maxUpwardsVelocityField = tuningsClass->Field(MAX_UPWARDS_VELOCITY_FIELD);
-    if (!pcField || !jumperField || !jumpInQueueField || !tuningsField || !maxUpwardsVelocityField)
-    {
-        std::cout << "[!] Failed to resolve the jump fields.\n";
+        g_JumpHeightError = NotFound(missing);
         return;
     }
 
@@ -406,79 +448,64 @@ void InitializeJumpHeight(MEMORY &memory)
     g_MaxUpwardsVelocityOffset = maxUpwardsVelocityField->Offset();
     g_JumpOffsetsResolved = true;
 
-    auto localFixedUpdate = moverClass->Method(LOCAL_FIXED_UPDATE_METHOD, 1);
-    if (!localFixedUpdate)
-    {
-        std::cout << "[!] Failed to find method: " << PLAYER_MOVER_CLASS << "." << LOCAL_FIXED_UPDATE_METHOD << "\n";
-        return;
-    }
-
     local_fixed_update_hook = localFixedUpdate->Hook<LocalFixedUpdate_t>(memory, Detour_LocalFixedUpdate);
     if (!local_fixed_update_hook || !local_fixed_update_hook->active)
     {
-        std::cout << "[!] Failed to hook " << PLAYER_MOVER_CLASS << "." << LOCAL_FIXED_UPDATE_METHOD << ".\n";
+        g_JumpHeightError = std::string("Failed to hook ") + PLAYER_MOVER_CLASS + "." + LOCAL_FIXED_UPDATE_METHOD + ".";
         local_fixed_update_hook = nullptr;
         return;
     }
 
-    std::cout << "[+] Jump Height Multiplier ready.\n";
+    gcm::Log() << "[+] Jump Height Multiplier ready.";
 }
 
-/** Reads the PlayerFaller debug flag offset and hooks its per-frame tick */
+/** Reads the PlayerFaller debug flag offset and the fall reset, and hooks its per-frame tick */
 void InitializeNoTripping(MEMORY &memory)
 {
     auto assembly = IL2CPP::Assembly(GAME_ASSEMBLY);
     if (!assembly)
     {
-        std::cout << "[!] Failed to find assembly: " << GAME_ASSEMBLY << "\n";
+        g_NoTrippingError = NotFound(GAME_ASSEMBLY);
         return;
     }
 
     auto ns = assembly->Namespace(GAME_NAMESPACE);
     if (!ns)
     {
-        std::cout << "[!] Failed to find the global namespace.\n";
+        g_NoTrippingError = NotFound("the global namespace");
         return;
     }
 
-    auto fallerClass = ns->Class(PLAYER_FALLER_CLASS);
-    if (!fallerClass)
+    std::string missing;
+    auto fallerClass = FindClass(ns, PLAYER_FALLER_CLASS, missing);
+    auto ignoreFallingField = FindField(fallerClass, PLAYER_FALLER_CLASS, IGNORE_FALLING_FIELD, missing);
+    auto fallerUpdate = FindMethod(fallerClass, PLAYER_FALLER_CLASS, UPDATE_METHOD, 0, missing);
+    auto clearNextFall = FindMethod(fallerClass, PLAYER_FALLER_CLASS, CLEAR_NEXT_FALL_METHOD, 0, missing);
+    if (!missing.empty())
     {
-        std::cout << "[!] Failed to find class: " << PLAYER_FALLER_CLASS << "\n";
-        return;
-    }
-
-    auto ignoreFallingField = fallerClass->Field(IGNORE_FALLING_FIELD);
-    if (!ignoreFallingField)
-    {
-        std::cout << "[!] Failed to find field: " << IGNORE_FALLING_FIELD << "\n";
+        g_NoTrippingError = NotFound(missing);
         return;
     }
 
     g_IgnoreFallingOffset = ignoreFallingField->Offset();
+    g_ClearNextFall = clearNextFall->FindFunction<ClearNextFall_t>();
+    g_ClearNextFallMethod = clearNextFall;
     g_IgnoreFallingResolved = true;
-
-    auto fallerUpdate = fallerClass->Method(UPDATE_METHOD, 0);
-    if (!fallerUpdate)
-    {
-        std::cout << "[!] Failed to find method: " << PLAYER_FALLER_CLASS << "." << UPDATE_METHOD << "\n";
-        return;
-    }
 
     faller_update_hook = fallerUpdate->Hook<FallerUpdate_t>(memory, Detour_FallerUpdate);
     if (!faller_update_hook || !faller_update_hook->active)
     {
-        std::cout << "[!] Failed to hook " << PLAYER_FALLER_CLASS << "." << UPDATE_METHOD << ".\n";
+        g_NoTrippingError = std::string("Failed to hook ") + PLAYER_FALLER_CLASS + "." + UPDATE_METHOD + ".";
         faller_update_hook = nullptr;
         return;
     }
 
-    std::cout << "[+] No Tripping ready.\n";
+    gcm::Log() << "[+] No Tripping ready.";
 }
 
-/** Initialize IL2CPP and install the hooks. Each cheat reports its own hook separately,
- *  so one missing target does not take the other option down with it. */
-bool InitializeIL2CPP()
+/** Initialize IL2CPP and install the hooks. Each cheat keeps its own reason for a missing hook,
+ *  so one missing target does not take the other options down with it. */
+bool InitializeIL2CPP(std::string &error)
 {
     if (g_IsInitialized)
         return true;
@@ -486,7 +513,7 @@ bool InitializeIL2CPP()
     MEMORY memory;
     if (!IL2CPP::Initialize(memory))
     {
-        std::cout << "[!] Failed to initialize IL2CPP.\n";
+        error = "Failed to reach the game's IL2CPP runtime.";
         return false;
     }
 
@@ -498,29 +525,13 @@ bool InitializeIL2CPP()
     InitializeNoTripping(memory);
 
     g_IsInitialized = true;
-    std::cout << "[+] IL2CPP initialization complete!\n";
+    gcm::Log() << "[+] IL2CPP initialization complete!";
     return true;
 }
 
 // =============================================================
-// Exports (called by the trainer on remote threads)
+// Exports (called by the trainer on remote threads; see NativePayload.h)
 // =============================================================
-
-extern "C" __declspec(dllexport) DWORD WINAPI ToggleAlwaysDay(LPVOID lpParam)
-{
-    if (!lpParam || !InitializeIL2CPP())
-        return 0;
-
-    if (!update_module_hook)
-    {
-        std::cout << "[!] Always Day is unavailable: the clock hook is not installed.\n";
-        return 0;
-    }
-
-    g_AlwaysDay = *reinterpret_cast<bool *>(lpParam);
-    std::cout << "[+] Always Day: " << (g_AlwaysDay ? "ON" : "OFF") << "\n";
-    return 1;
-}
 
 /** Layout must match Trainer::MultiplierArgs in trainer.h */
 struct MultiplierArgs
@@ -529,81 +540,70 @@ struct MultiplierArgs
     float multiplier;
 };
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetMovementSpeedMultiplier(LPVOID lpParam)
+extern "C" __declspec(dllexport) DWORD WINAPI ToggleAlwaysDay(LPVOID call)
 {
-    MultiplierArgs *args = (MultiplierArgs *)lpParam;
-    if (!args || !InitializeIL2CPP())
-        return 0;
-
-    if (!get_forward_speed_hook)
+    return gcm::Serve<bool>(call, [](bool enable) -> std::string
     {
-        std::cout << "[!] Movement Speed Multiplier is unavailable: the speed hook is not installed.\n";
-        return 0;
-    }
+        std::string error;
+        if (!InitializeIL2CPP(error))
+            return error;
+        if (!update_module_hook)
+            return g_AlwaysDayError;
 
-    g_MovementSpeedMultiplier = args->multiplier;
-    g_MovementSpeedEnabled = args->enable;
-    std::cout << "[+] Movement Speed Multiplier: " << (g_MovementSpeedEnabled ? "ON" : "OFF")
-              << " x" << g_MovementSpeedMultiplier << "\n";
-    return 1;
+        g_AlwaysDay = enable;
+        gcm::Log() << "[+] Always Day: " << (g_AlwaysDay ? "ON" : "OFF");
+        return gcm::kOk;
+    });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetJumpHeightMultiplier(LPVOID lpParam)
+extern "C" __declspec(dllexport) DWORD WINAPI SetMovementSpeedMultiplier(LPVOID call)
 {
-    MultiplierArgs *args = (MultiplierArgs *)lpParam;
-    if (!args || !InitializeIL2CPP())
-        return 0;
-
-    if (!local_fixed_update_hook)
+    return gcm::Serve<MultiplierArgs>(call, [](const MultiplierArgs &args) -> std::string
     {
-        std::cout << "[!] Jump Height Multiplier is unavailable: the movement hook is not installed.\n";
-        return 0;
-    }
+        std::string error;
+        if (!InitializeIL2CPP(error))
+            return error;
+        if (!get_forward_speed_hook)
+            return g_MovementSpeedError;
 
-    g_JumpHeightMultiplier = args->multiplier;
-    g_JumpHeightEnabled = args->enable;
-    std::cout << "[+] Jump Height Multiplier: " << (g_JumpHeightEnabled ? "ON" : "OFF")
-              << " x" << g_JumpHeightMultiplier << "\n";
-    return 1;
+        g_MovementSpeedMultiplier = args.multiplier;
+        g_MovementSpeedEnabled = args.enable;
+        gcm::Log() << "[+] Movement Speed Multiplier: " << (g_MovementSpeedEnabled ? "ON" : "OFF")
+                   << " x" << g_MovementSpeedMultiplier;
+        return gcm::kOk;
+    });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI ToggleNoTripping(LPVOID lpParam)
+extern "C" __declspec(dllexport) DWORD WINAPI SetJumpHeightMultiplier(LPVOID call)
 {
-    if (!lpParam || !InitializeIL2CPP())
-        return 0;
-
-    if (!faller_update_hook)
+    return gcm::Serve<MultiplierArgs>(call, [](const MultiplierArgs &args) -> std::string
     {
-        std::cout << "[!] No Tripping is unavailable: the faller hook is not installed.\n";
-        return 0;
-    }
+        std::string error;
+        if (!InitializeIL2CPP(error))
+            return error;
+        if (!local_fixed_update_hook)
+            return g_JumpHeightError;
 
-    g_NoTripping = *reinterpret_cast<bool *>(lpParam);
-    std::cout << "[+] No Tripping: " << (g_NoTripping ? "ON" : "OFF") << "\n";
-    return 1;
+        g_JumpHeightMultiplier = args.multiplier;
+        g_JumpHeightEnabled = args.enable;
+        gcm::Log() << "[+] Jump Height Multiplier: " << (g_JumpHeightEnabled ? "ON" : "OFF")
+                   << " x" << g_JumpHeightMultiplier;
+        return gcm::kOk;
+    });
 }
 
-// =============================================================
-// DllMain
-// =============================================================
-
-DWORD WINAPI MainThread(HMODULE hModule)
+extern "C" __declspec(dllexport) DWORD WINAPI ToggleNoTripping(LPVOID call)
 {
-#ifdef _DEBUG
-    AllocConsole();
-    freopen_s((FILE **)(stdout), "CONOUT$", "w", stdout);
-#endif
-    return 0;
-}
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
-{
-    switch (ul_reason_for_call)
+    return gcm::Serve<bool>(call, [](bool enable) -> std::string
     {
-    case DLL_PROCESS_ATTACH:
-        DisableThreadLibraryCalls(hModule);
-        CreateThread(nullptr, NULL, (LPTHREAD_START_ROUTINE)MainThread, hModule, NULL, nullptr);
-        break;
-    }
-    return TRUE;
+        std::string error;
+        if (!InitializeIL2CPP(error))
+            return error;
+        if (!faller_update_hook)
+            return g_NoTrippingError;
+
+        g_NoTripping = enable;
+        gcm::Log() << "[+] No Tripping: " << (g_NoTripping ? "ON" : "OFF");
+        return gcm::kOk;
+    });
 }

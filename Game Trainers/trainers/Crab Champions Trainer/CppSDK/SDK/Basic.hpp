@@ -37,6 +37,11 @@
 #define SDK_PARAM_NAMESPACE_END }
 
 
+#define DUMPER_7_UE_VERSION_MAJOR 4
+#define DUMPER_7_UE_VERSION_MINOR 27
+#define DUMPER_7_UE_VERSION_STRING "4.27.2-18319896+++UE4+Release-4.27"
+#define DUMPER_7_GAME_NAME "CrabChampions"
+
 #include <string>
 #include <functional>
 #include <type_traits>
@@ -61,12 +66,26 @@ using namespace UC;
 */
 namespace Offsets
 {
-	constexpr int32 GObjects          = 0x042BEC70;
-	constexpr int32 AppendString      = 0x00ED9390;
-	constexpr int32 GNames            = 0x04282980;
-	constexpr int32 GWorld            = 0x04401D78;
-	constexpr int32 ProcessEvent      = 0x010D10F0;
-	constexpr int32 ProcessEventIdx   = 0x00000044;
+	constexpr int32 GObjects             = 0x041D29E0;
+	constexpr int32 AppendString         = 0x00EB3790;
+	constexpr int32 GNames               = 0x04196680;
+	constexpr int32 GWorld               = 0x04319CB0;
+	constexpr int32 ProcessEvent         = 0x010A61D0;
+	constexpr int32 ProcessEventIdx      = 0x00000044;
+	constexpr int32 FindFunctionChecked  = 0x0109E740;
+}
+
+// Forward declarations because in-line forward declarations make the compiler think 'GetStaticClass()' is a class template
+class UClass;
+class UObject;
+class UFunction;
+class UScriptStruct;
+class FName;
+
+namespace MIPad
+{
+	template<unsigned long long N, unsigned long long Tag>
+	struct alignas(1) Pad { unsigned char _pad[N]; };
 }
 
 namespace InSDKUtils
@@ -87,15 +106,16 @@ namespace InSDKUtils
 	{
 		return Function(std::forward<ParamTypes>(Args)...);
 	}
+
+	inline UFunction* FindFunctionChecked(const UObject* Obj, const FName& Name)
+	{
+		using FFindFunctionCheckedType = UFunction*(__fastcall*)(const UObject*, uint64);
+		auto FindFunctionCheckedAddress = reinterpret_cast<FFindFunctionCheckedType>(GetImageBase() + Offsets::FindFunctionChecked);
+
+		return CallGameFunction(FindFunctionCheckedAddress, Obj, *reinterpret_cast<const uint64*>(&Name));
+	}
 }
 
-
-// Forward declarations because in-line forward declarations make the compiler think 'GetStaticClass()' is a class template
-class UClass;
-class UObject;
-class UFunction;
-class UScriptStruct;
-class FName;
 
 namespace BasicFilesImplUtils
 {
@@ -112,6 +132,10 @@ namespace BasicFilesImplUtils
 	UObject* GetObjectByIndex(int32 Index);
 
 	UFunction* FindFunctionByFName(const FName* Name);
+
+	UFunction* FindFunctionViaClass(UClass* SearchClass, const char* OuterClassName, const char* FuncName);
+
+	uint64 GetObjectOuterFNameAsUInt64(UObject* Obj);
 
 	FName StringToName(const wchar_t* Name);
 
@@ -217,6 +241,10 @@ ClassType* GetDefaultObjImpl()
     static FName Name = FName(); \
     return GetStaticName(NameString, Name); \
 }
+
+struct ReloadableFuncInfo;
+
+UFunction* GetStaticFunction(UClass* SearchClass, const char* OuterClassName, const char* FuncName, ReloadableFuncInfo& FuncInfo);
 
 // Predefined struct FUObjectItem
 // 0x0018 (0x0018 - 0x0000)
@@ -531,6 +559,7 @@ public:
 	int32                                         ObjectSerialNumber;                                // 0x0004(0x0004)(NOT AUTO-GENERATED PROPERTY)
 
 public:
+	bool IsValid() const;
 	class UObject* Get() const;
 	class UObject* operator->() const;
 	bool operator==(const FWeakObjectPtr& Other) const;
@@ -848,6 +877,16 @@ public:
 	constexpr std::strong_ordering operator<=>(EnumType Other) const
 	{
 		return EnumValue <=> static_cast<UnderlyingType>(Other);
+	}
+
+	constexpr operator EnumType() const
+	{
+		return static_cast<EnumType>(EnumValue);
+	}
+
+	constexpr explicit operator UnderlyingType() const
+	{
+		return EnumValue;
 	}
 };
 
@@ -1325,6 +1364,30 @@ public:
 	class FProperty*                              ValueProperty;                                     // 0x0078(0x0008)(NOT AUTO-GENERATED PROPERTY)
 };
 DUMPER7_ASSERTS_FOptionalProperty;
+
+struct ReloadableFuncInfo
+{
+    int32 Index = 0;
+    FName Name;
+    FName OuterName;
+};
+
+
+/* Workaround for clang not supporting the statement from #else. */
+template<typename Derived, typename Interface>
+consteval size_t GetInterfaceOffset()
+{
+#if defined(__clang__)
+    return __builtin_constant_p(0)
+        ? reinterpret_cast<const char*>(
+              &static_cast<const Interface*>(
+                  reinterpret_cast<const Derived*>(0x1000))->VTable)
+            - reinterpret_cast<const char*>(0x1000)
+        : 0;
+#else
+    return offsetof(Derived, Interface::VTable);
+#endif
+}
 
 namespace CyclicDependencyFixupImpl
 {

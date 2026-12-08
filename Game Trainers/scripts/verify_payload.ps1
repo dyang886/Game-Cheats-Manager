@@ -9,15 +9,16 @@
 #     level. Nothing in the payload resolves, and MonoBridge reports "Failed to find class".
 #   * a single member missing - e.g. Math.Min(double, double) gone while Math.Max(double, double)
 #     survived. The cheat throws MissingMethodException when it reaches that line.
-#   * a game update that removed something the payload uses. The build does not watch the game's
-#     files, so an up-to-date payload can still be out of date.
+#   * a game update that removed something the payload uses. The build recompiles the payload when
+#     the game's assemblies change, so that normally fails the compile first; this catches it in a
+#     Mono.dll built before the update, such as one checked by hand.
 #
 # This resolves every type and member the payload references against the game's Managed folder and
 # nothing else, and lists whatever does not resolve. Zero missing means every call the payload makes
 # exists in the game.
 #
 # The build runs it after every build of a mono trainer, whether or not the payload was recompiled
-# (cmake/VerifyPayload.cmake), and a missing reference fails that trainer's build. By hand:
+# (a POST_BUILD step add_trainer() adds), and a missing reference fails that trainer's build. By hand:
 #
 #   .\scripts\verify_payload.ps1 "Punch The Walls Trainer"
 #   .\scripts\verify_payload.ps1 -Payload <Mono.dll> -Project <Mono.csproj>
@@ -79,12 +80,10 @@ if ($Trainer) {
     }
 
     if (-not $Payload) {
-        # add_trainer() stages the payload in the build tree; older trainers build theirs into their
-        # own folder.
+        # add_trainer() builds the payload under Mono\bin and stages a copy beside the font.
         $candidates = @(
             (Join-Path $repoRoot "build\trainers\$Trainer\staged\Mono.dll"),
-            (Join-Path $repoRoot "build\trainers\$Trainer\Mono\bin\Mono.dll"),
-            (Join-Path $trainerDir "Mono.dll")
+            (Join-Path $repoRoot "build\trainers\$Trainer\Mono\bin\Mono.dll")
         )
         $Payload = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         if (-not $Payload) {
@@ -108,7 +107,8 @@ if (-not $Managed -and $Project) {
     if (-not $hint.Success) {
         Fail "$Project has no Assembly-CSharp HintPath; pass -Managed <Game>_Data\Managed."
     }
-    $hintPath = $hint.Groups[1].Value
+    # As MSBuild reads it: characters MSBuild treats specially, such as ', are written %XX.
+    $hintPath = [Uri]::UnescapeDataString($hint.Groups[1].Value)
     if (-not [IO.Path]::IsPathRooted($hintPath)) {
         $hintPath = Join-Path (Split-Path -Parent $Project) $hintPath
     }

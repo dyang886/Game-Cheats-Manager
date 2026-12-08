@@ -4,7 +4,7 @@ This is the process for building a new trainer in this repo. It is written for a
 
 Build every new trainer on the **new structure** — a manifest in `CMakeLists.txt` and an option list in `main.cpp`, with everything else shared. [Rhythm Doctor Trainer](../trainers/Rhythm%20Doctor%20Trainer/) is the reference implementation and exercises every UI pattern the framework has.
 
-Most folders in `trainers/` predate that structure and still carry their own hand-written `CMakeLists.txt`, `resources.rc` and `Directory.Build.props`, build their payload DLL and font subset into their own folder (gitignored, so a fresh clone has neither until it builds), and write widget placement out longhand in `main.cpp`. Those still build, and their `trainer.h` and payload files are the best reference you have for how to reach into a given runtime — read them freely. Do not copy their `main.cpp` or `CMakeLists.txt`, and do not convert them.
+Every folder in `trainers/` is built this way, and their `trainer.h` and payload files are the best reference you have for how to reach into a given runtime — read them freely.
 
 ---
 
@@ -87,6 +87,8 @@ Put the tool's output in a folder **inside the game's install directory**, not i
 
 For `mono`, dump with `tools\ILSpy\ilspycmd.exe -p -o "<game dir>\GCM_Dump" "<Game>_Data\Managed\Assembly-CSharp.dll"`.
 
+For `il2cpp`, Il2CppDumper refuses metadata newer than it knows ("not a supported version[39]" for Unity 6000.3). Use Cpp2IL for those games. Run it from inside `GCM_Dump`, since it loads plugins from the current folder: `tools\Cpp2IL\Cpp2IL.exe --game-path "<game dir>" --exe-name "<Game>" --use-processor attributeinjector,callanalyzer --output-as diffable-cs --output-to "<game dir>\GCM_Dump\cpp2il"`. Each method then carries its address and the methods that call it directly. A method with no direct callers is either reached indirectly or inlined. Indirect means Unity calls it (such as `Update`), or it's called through a virtual method or a delegate. Inlined means its code was copied into its caller, so hooking it does nothing. Check which one in the disassembly before you rely on a hook.
+
 For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` beside the game's exe says otherwise. This one sends it to a `GCM_Dump` folder there:
 
 ```ini
@@ -138,7 +140,7 @@ add_trainer(
 )
 ```
 
-> **`GAME_VERSION` is the game's own version, and nothing else.** Sometimes it is easy — a Unity game usually carries it in `<Game>_Data/globalgamemanagers`, and a Steam install has a `buildid` in its `appmanifest_*.acf`. Often it is not: plenty of games only show their version on a title screen or an options menu, with nothing in the install directory that matches it. **When you cannot find it, ask the user to supply it** — they can read it off the running game in seconds. Never substitute something that merely looks like a version: the Unity or Unreal engine version, the Steam build id, or an assembly version are all the wrong number, and a trainer that claims to target "6000.3.10f1" tells the user nothing about whether it matches their copy of the game.
+> **`GAME_VERSION` is the game's own version, and nothing else.** Sometimes it is easy — a Unity game usually carries it in `<Game>_Data/globalgamemanagers`, and a Steam install has a `buildid` in its `appmanifest_*.acf`. Often it is not: plenty of games only show their version on a title screen or an options menu, with nothing in the install directory that matches it. **When you cannot find it, ask the user to supply it** — they can read it off the running game in seconds. **A game that has no version at all** — nothing on screen, in its files or in its patch notes — gets the date the build the trainer targets went live, as `YYYY.M.D` like `DATE` (for a Steam game, when that build reached the public branch), so a user can still tell whether the game has updated since. Never substitute something that merely looks like a version: the Unity or Unreal engine version, the Steam build id, or an assembly version are all the wrong number, and a trainer that claims to target "6000.3.10f1" tells the user nothing about whether it matches their copy of the game.
 
 > **`DATE` is the trainer's release date** — today's date, `YYYY.M.D` without leading zeros, for a new trainer and for every update you hand back. It is the version `data/gcm_trainers.json` — the list GCM offers trainers from — gives the trainer, and on the maintainer's machine a **Release build writes it there**: it adds the entry for a new trainer (among the GCM trainers at the top, alphabetically, `index` renumbered) or updates the version of an existing one. Change it in the manifest, never in the registry, which the next Release build would overwrite anyway.
 >
@@ -166,7 +168,7 @@ void register_cheats(TrainerUI &ui)
 }
 ```
 
-The canonical shape — toggles, applies, inputs, sub-rows, lookup tables, watches (a readout of something the trainer reads back from the game), columns and separators — is documented in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it.
+The canonical shape — toggles, applies, inputs, sub-rows, lookup tables, watches (a readout of something the trainer reads back from the game), toggles that exclude each other, columns and separators — is documented in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it.
 
 Two rules that come up every time:
 
@@ -179,11 +181,18 @@ Two rules that come up every time:
 
 When you trace the game's logic, **take the clean path**. If flipping a private field does the job — and it does, because you are writing directly into the object — flip it. There is no requirement to round-trip through a public method just because the game does, and doing so usually adds failure modes rather than removing them.
 
+**The trainer and the game each outlive runs of the other.** The user may quit and relaunch the game while the trainer stays open, or close the trainer and reopen it while the game keeps running, and both have to work. The framework covers what it can see:
+- it attaches to the next run of the game;
+- it unticks every option when the game instance changes;
+- a reopened trainer takes over the payload the last one left in the game.
+
+What it cannot see is state your `Trainer` keeps about one run of the game, such as a value a hook is forcing or a cached address. Reset that in an override of `detach()`, which every base calls when its game goes away — see [Oil Rush](../trainers/Oil%20Rush%20Trainer/trainer.h). A payload's own state survives a trainer restart, so its setup, such as `Initialize()`, must be safe to run twice.
+
 #### The payload
 
-For `mono`, `Mono.cs` is compiled to `Mono.dll` and injected. `MonoBase` calls `GCMInjection.Initialize()` once, so that class is the entry point; `SendData` logs and `SendResponse` answers the trainer. Copy the dispatcher, `RunCheat` and `Tick` from [Rhythm Doctor Trainer/Mono.cs](../trainers/Rhythm%20Doctor%20Trainer/Mono.cs) — that plumbing is final and should not be redesigned per game, with the one exception below for games that stop in the background.
+For `mono`, `Mono.cs` is compiled to `Mono.dll` together with [common/include/MonoPayload.cs](../common/include/MonoPayload.cs), which `Mono.csproj` lists beside it (`<Compile Include="..\..\common\include\MonoPayload.cs" Link="MonoPayload.cs" />`). `Mono.cs` holds only the cheats, as the rest of `public static partial class GCMInjection`. The shared file holds how they reach the trainer and the game's main thread: `Initialize()`, `MainThreadDispatcher`, `RunCheat`, `ReadFromGame` and `Log`. Do not copy or redesign it per game. Each entry point is a `public static string` that returns `RunCheat(...)`, handing it the cheat as a function that returns `null` when it worked or the reason it refused. A held cheat's per-frame upkeep goes in `static partial void Tick()`. See [Rhythm Doctor Trainer/Mono.cs](../trainers/Rhythm%20Doctor%20Trainer/Mono.cs).
 
-`Mono.csproj` references the game's own assemblies by absolute `HintPath`. Point them at the install directory the user gave you, and include whatever the cheats actually touch — typically `UnityEngine`, `UnityEngine.CoreModule` and `Assembly-CSharp`.
+`Mono.csproj` references the game's own assemblies by absolute `HintPath`. Point them at the install directory the user gave you, and include whatever the cheats actually touch — typically `UnityEngine`, `UnityEngine.CoreModule` and `Assembly-CSharp`. MSBuild reads some characters in a path specially, so write them escaped: `'` as `%27` — `Minishoot%27 Adventures`, not `Minishoot' Adventures`, or the reference silently fails to resolve.
 
 **Its target framework follows the game's .NET level** (found in Step 2), not a house default:
 
@@ -196,13 +205,22 @@ A `netstandard2.1` payload in a game without `netstandard.dll` cannot resolve ev
 
 **The game's assemblies are also stripped, overload by overload.** Unity removes everything the game itself never calls, so the `mscorlib` a payload runs against is far smaller than the one it compiles against. In Punch The Walls, `Math.Min(double, double)` is gone while `Math.Max(double, double)` and `Math.Round` remain. A call like that compiles, then throws `MissingMethodException` when the cheat reaches it. Prefer plain arithmetic and comparisons to BCL helpers in a payload, and let the payload check in Step 6 confirm the rest.
 
-**Some games stop running frames when they lose focus.** The reference `RunCheat` queues each cheat for the game's main thread, and the trainer waits up to 5 seconds for the reply. A Unity game with *Run In Background* turned off runs no frames while unfocused — and the trainer always has the focus when it is clicked. The symptom: every click freezes the trainer until the user switches back to the game, or fails after 5 seconds if they don't. `Application.runInBackground` cannot simply be switched on, because the game never sets it and its setter is stripped. Instead, each entry point records the request in a single field and answers on the trainer's own thread, and `Tick()` applies it on the main thread the next time the game runs a frame — see [Punch The Walls](../trainers/Punch%20The%20Walls%20Trainer/Mono.cs). That suits cheats that hold a value or a switch. A cheat that has to act on game state at the moment of the click, or refuse because of it, still needs the queued form, and so the focus problem with it.
+For `il2cpp` and `ue`, the payload's `IL2CPP.cpp` or `UE.cpp` includes [common/include/NativePayload.h](../common/include/NativePayload.h), the same shared part for native code, in namespace `gcm`. Every export is `extern "C" __declspec(dllexport) DWORD WINAPI Name(LPVOID call)` and returns `gcm::Serve<Args>(call, body)`. `Args` is the struct `trainer.h` passes, and whatever `body` returns is the answer. A one-off action goes through `gcm::RunCheat` and a read through `gcm::ReadFromGame`. A hook on a method the game runs on its main thread every frame calls `gcm::RunQueued()`, and `gcm::Log() << ...` writes to the trainer's console. See [Shift At Midnight](../trainers/Shift%20At%20Midnight%20Trainer/IL2CPP.cpp).
+
+**Some games stop running frames when they lose focus,** and the trainer has the focus whenever it is clicked. A Unity game with *Run In Background* turned off is one; `Application.runInBackground` cannot simply be switched on, because the game never sets it and its setter is stripped. So a cheat cannot assume the game will run it now. `RunCheat` (`gcm::RunCheat` in a native payload) handles both cases with one rule:
+- **The game is running frames:** it picks the cheat up within a few frames, and the trainer waits for the outcome.
+- **The game has stopped:** nothing has picked the cheat up after 300 ms. The trainer is answered OK at once and the cheat runs when the game resumes. If it refuses then, the trainer shows the refusal as soon as it arrives, in the alert the click would have had, and unticks the toggle. Its taskbar button flashes if the game is in front.
+
+Write the cheats to suit that:
+- **A cheat that holds a value or a switch** records it in a field and applies it when the game is ready, and `Tick()` (a frame hook, in a native payload) keeps applying it every frame. It does not refuse because no save is loaded yet; it takes effect once one is. This also keeps it in force across scene loads, deaths and new objects. See God Mode and Freeze Time in [DREDGE](../trainers/DREDGE%20Trainer/Mono.cs). If that upkeep throws, the trainer shows "A cheat stopped working." with the reason, once for each different reason. A native payload reports it with `gcm::ReportFrameFailure`.
+- **A one-off action**, such as giving money or clearing an inventory, acts on the game as it is and may refuse, for example "Please load a save first." See Clear Vacuum in [Punch The Walls](../trainers/Punch%20The%20Walls%20Trainer/Mono.cs).
+- **A cheat that answers with data** for a lookup table goes through `ReadFromGame` and its `Snapshot` in [DREDGE](../trainers/DREDGE%20Trainer/Mono.cs), or `gcm::ReadFromGame` in [Crab Champions](../trainers/Crab%20Champions%20Trainer/UE.cpp). A stopped game is answered with the last reading. Before the first reading, the answer is "The game is not responding. Switch back to the game and try again."
 
 ---
 
 ### Step 4 — Report failures properly
 
-**Nothing gets swallowed.** The alert the user sees always opens with the generic line — *"Failed to activate."* — and then carries whatever the failure actually said underneath it. The handler's message, any exception text, and anything written to `std::cerr` all reach the box. What you must never do is return `false` with nothing, which leaves the generic line standing alone; that is the one thing most of the older trainers get wrong.
+**Nothing gets swallowed.** The alert the user sees always opens with the generic line — *"Failed to activate."* — and then carries whatever the failure actually said underneath it. The handler's message, any exception text, and anything written to `std::cerr` all reach the box. What you must never do is return `false` with nothing, which leaves the generic line standing alone. The base classes already write the reason for each of their own failures to `std::cerr`, so the gaps are in your code: a check of your own that refuses, or a payload path that gives up without answering. A cheat that reports success when it did nothing is the same mistake.
 
 So the job of a handler is to report the real reason and let `failure_message()` frame it. There are two kinds of reason and both are fine:
 
@@ -211,9 +229,13 @@ So the job of a handler is to report the real reason and let `failure_message()`
 
 Payload-side exceptions should carry their type as well as their message, since `"Object reference not set to an instance of an object."` on its own says very little about where it came from.
 
-How the reason travels back depends on the runtime — `invokeMethodReturn` for `mono` and `il2cpp`, `'ok'` / `'fail: <reason>'` through `executeJS` for `cdp`, a direct write for `none`. The per-runtime contract is documented in the [TrainerApp.h](../common/include/TrainerApp.h) header.
+How the reason travels back depends on the runtime, but the answer has the same shape everywhere: `"OK"`, `"OK:<data>"` when there is something to show (a reading, a list), or the reason.
 
-> `UEBase` currently has no string response channel — only `invokeMethod` and `invokeMethodReadBack<T>`. A UE trainer cannot carry a real reason back without riding it in the read-back struct. No trainer does this yet; if you write one, say so rather than quietly leaving the generic line bare.
+- `mono`, `il2cpp` and `ue`: `invokeCheat()` calls an entry point of the payload, either a static method of `GCMInjection` or an export, and what it returns is the answer. [PayloadChannel.h](../common/include/PayloadChannel.h) carries that answer, the payload's log lines and any failure that comes after the answer. A payload never writes to the channel itself: `MonoPayload.cs` and `NativePayload.h` do.
+- `cdp`: `executeCheat()` runs a script that returns `'fail: <reason>'` to refuse, and a throw is a refusal with its message. A script may leave code running in the page, such as a `setInterval` that holds a value or a handler the game calls later. That code catches its own errors and passes them to `reportFailure()`: `"} catch (e) { " + reportFailure("e") + " }"`. The trainer then shows "A cheat stopped working." as it does for a payload's held cheat. A held value is applied once in the script itself, uncaught, so an error there refuses the click; only the timer's later ticks report. Never leave such an error in an empty `catch`. Being somewhere the cheat has nothing to do, such as out of battle, is not an error: return early instead. See [Zao Meng Xi You](../trainers/Zao%20Meng%20Xi%20You_Wu%20Shuang%20Trainer/trainer.h). If the game shows more than one page, such as a launcher or cloud window beside its own, call `setGamePageTest()` in the `Trainer` constructor with a script that is true only in the game's page. Otherwise the trainer may attach to whichever page DevTools lists first. See [PvZ2 Gardendless](../trainers/PvZ2%20Gardendless%20Trainer/trainer.h).
+- `none`: write `message` directly.
+
+Every path through a payload entry point answers exactly once: `RunCheat` and `gcm::Serve` turn an exception into a refusal with its text. A failure after the answer still reaches the user, as Step 3 describes: a cheat that ran once the game resumed, or a held cheat's upkeep. The per-runtime contract is documented in the [TrainerApp.h](../common/include/TrainerApp.h) header.
 
 ---
 
@@ -230,7 +252,7 @@ Beyond your own option labels, the framework itself needs these keys:
 "Failed to activate."  "Failed to activate / deactivate."
 ```
 
-`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
+`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`. A trainer with a payload (`mono`, `il2cpp`, `ue`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `cdp` trainer opens its first column with a Launch Game row of its own, so it also needs `"Launch Game"` and `"Failed to launch game."`, and, when it launches the game from a path rather than through Steam, `"Game Path:"`, `"Select Game Executable"` and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
 
 ---
 
@@ -247,7 +269,7 @@ Build **Debug and Release** before calling it done; they have diverged before. T
 
 For `mono`, **the build checks the payload against the game** after every build, with [scripts/verify_payload.ps1](../scripts/verify_payload.ps1). It resolves every type and member `Mono.dll` references against the game's `Managed` folder — the folder `Mono.csproj`'s `HintPath`s point at — and nothing else. A wrong target framework shows up as a missing `netstandard.dll`, with the fix printed beneath; a stripped member shows up by its full signature. Neither is visible to the compiler, and both are certain failures in-game, so each one is a build error (`VP0001`) and the trainer does not reach `build/bin/`. A failed check is a payload to fix, not a check to get around.
 
-It runs whether or not the payload was recompiled, because a **game update** changes what the payload runs against without touching anything the build watches: an up-to-date payload can still call something the new version removed, and this is where that shows up. It covers the older `mono` trainers too.
+A **game update** recompiles the payload, because `add_trainer()` lists the assemblies behind `Mono.csproj`'s `HintPath`s among its inputs, so something the new version removed from the game's own code fails the compile. The check runs on every build all the same, payload recompiled or not: the stripped framework members it looks for are invisible to the compiler however recent the build.
 
 It is **skipped**, with a note in the build output, when the game is not installed at the path in `Mono.csproj` — a clone, or a game since uninstalled — and when its first run cannot download Mono.Cecil (pinned by version and hash, from NuGet, cached in `build/cache/`). When it was skipped for the trainer you built, say in your report that the payload was not checked against the game, so the user knows to try every cheat. To run it by hand:
 
@@ -282,5 +304,5 @@ Then confirm the source folder is still clean — `git status` should show your 
 8. Every failure path carries its real reason through to the alert
 9. `translations.json` complete in both languages, framework keys included
 10. Debug and Release both build; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
-11. `mono` → `Mono.csproj` targets the game's .NET level, and the build's payload check passed (where it was skipped: the report says the payload was not checked)
+11. `mono` → the dispatcher and *Running cheats* section copied unchanged from Rhythm Doctor, held settings applied in `Tick()`, `Mono.csproj` targets the game's .NET level, and the build's payload check passed (where it was skipped: the report says the payload was not checked)
 12. Trainer not launched; layout and behaviour handed to the user to confirm

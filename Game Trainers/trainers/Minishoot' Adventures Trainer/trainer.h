@@ -7,111 +7,70 @@ class Trainer : public MonoBase
 {
 public:
     Trainer() : MonoBase(L"Minishoot.exe") {} // x64
-    virtual ~Trainer() {}
+    ~Trainer() override = default;
 
-    static inline const wchar_t *moduleName = L"mono-2.0-bdwgc.dll";
-
-    bool toggleGodMode(bool enable)
+    bool toggleGodMode(bool enable, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "ToggleGodMode", {enable});
+        return invokeCheat("ToggleGodMode", {enable}, message);
     }
 
-    bool setHealth(bool enable, int value)
+    bool setHealth(bool enable, int value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetHealth", {enable, value});
+        return invokeCheat("SetHealth", {enable, value}, message);
     }
 
-    bool toggleInfiniteEnergy(bool enable)
+    bool toggleInfiniteEnergy(bool enable, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "ToggleInfiniteEnergy", {enable});
+        return invokeCheat("ToggleInfiniteEnergy", {enable}, message);
     }
 
-    bool setMovementSpeedMultiplier(bool enable, float value)
+    bool setMovementSpeedMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetMovementSpeedMultiplier", {enable, value});
+        return invokeCheat("SetMovementSpeedMultiplier", {enable, value}, message);
     }
 
-    bool setDamageMultiplier(bool enable, float value)
+    bool setDamageMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetDamageMultiplier", {enable, value});
+        return invokeCheat("SetDamageMultiplier", {enable, value}, message);
     }
 
-    bool setFireRateMultiplier(bool enable, float value)
+    bool setFireRateMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetFireRateMultiplier", {enable, value});
+        return invokeCheat("SetFireRateMultiplier", {enable, value}, message);
     }
 
-    bool setBulletSpeedMultiplier(bool enable, float value)
+    bool setBulletSpeedMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetBulletSpeedMultiplier", {enable, value});
+        return invokeCheat("SetBulletSpeedMultiplier", {enable, value}, message);
     }
 
-    bool setFireRangeMultiplier(bool enable, float value)
+    bool setFireRangeMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetFireRangeMultiplier", {enable, value});
+        return invokeCheat("SetFireRangeMultiplier", {enable, value}, message);
     }
 
-    bool setSpiritPowerMultiplier(bool enable, float value)
+    bool setSpiritPowerMultiplier(bool enable, float value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetSpiritPowerMultiplier", {enable, value});
+        return invokeCheat("SetSpiritPowerMultiplier", {enable, value}, message);
     }
 
-    bool toggleFloatOverVoidWater(bool enable)
+    bool toggleFloatOverVoidWater(bool enable, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "ToggleFloatOverVoidWater", {enable});
+        return invokeCheat("ToggleFloatOverVoidWater", {enable}, message);
     }
 
-    bool toggleNoPowerCooldown(bool enable)
+    bool toggleNoPowerCooldown(bool enable, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "ToggleNoPowerCooldown", {enable});
+        return invokeCheat("ToggleNoPowerCooldown", {enable}, message);
     }
 
-    bool setStatsPoints(int value)
+    bool setStatsPoints(int value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetStatsPoints", {value});
+        return invokeCheat("SetStatsPoints", {value}, message);
     }
 
-    bool setSuperCrystals(int value)
+    bool setSuperCrystals(int value, std::string &message)
     {
-        if (!initializeDllInjection())
-            return false;
-
-        return invokeMethod("", "GCMInjection", "SetSuperCrystals", {value});
+        return invokeCheat("SetSuperCrystals", {value}, message);
     }
 };

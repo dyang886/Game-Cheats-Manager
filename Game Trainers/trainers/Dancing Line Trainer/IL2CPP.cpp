@@ -13,16 +13,23 @@
 //
 // All game methods are CALLED from inside MinHook detours, which run on the game's
 // own (runtime-attached) threads. The exported cheat functions run on injected
-// remote threads, so they only set request flags; a per-frame hook applies them.
+// remote threads, so they never call the game: a command goes through gcm::RunCheat()
+// (NativePayload.h) and runs from the per-frame hook.
+//
+// Each export answers through gcm::Serve(): "OK", or the reason it refused. The names a
+// command needs are checked on the export's thread first, by memory reads alone, so a
+// game update that renamed one is refused at once even while the game is paused in the
+// background; what the game is doing - whether a level is on screen - is the command's
+// own to check, on the game thread.
 
 #include <windows.h>
-#include <cstdio>
 #include <cstdint>
-#include <iostream>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include "MinHook.h"
+#include "NativePayload.h"
 #include "mem_resolver.h"
-
-// Logging: plain std::cout. In debug builds a console is allocated so output is visible.
 
 // =============================================================
 // Class / method names (plaintext in the live runtime)
@@ -82,8 +89,19 @@ struct Method
     explicit operator bool() const { return ptr != nullptr; }
 };
 
+// Looking a method up walks its class's method table with a VirtualQuery for every byte of
+// every name, so a found method is kept: a MethodInfo lives as long as the process. A miss is
+// not kept, since the game fills a class's method table in only once it first uses the class.
+static std::mutex g_resolveLock;
+static std::unordered_map<std::string, Method> g_resolved;
+
 static Method Resolve(const char *ns, const char *cls, const char *name, int paramCount = -1)
 {
+    const std::string key = std::string(ns) + "|" + cls + "|" + name + "|" + std::to_string(paramCount);
+    std::lock_guard<std::mutex> lock(g_resolveLock);
+    if (auto it = g_resolved.find(key); it != g_resolved.end())
+        return it->second;
+
     Method m;
     if (void *k = MemRes::GetClass(ns, cls))
     {
@@ -91,27 +109,114 @@ static Method Resolve(const char *ns, const char *cls, const char *name, int par
         if (m.mi)
             m.ptr = *reinterpret_cast<void **>(m.mi);
     }
+    if (m)
+        g_resolved.emplace(key, m);
     return m;
+}
+
+static std::string Describe(const char *ns, const char *cls, const char *name)
+{
+    return (*ns ? std::string(ns) + "." : std::string()) + cls + "::" + name;
+}
+
+// Names that could not be found go into one list, so a game update that renames several is
+// reported in full rather than one name per attempt.
+static void AddMissing(std::string &missing, const std::string &name)
+{
+    missing += missing.empty() ? name : ", " + name;
+}
+
+static std::string NotFound(const std::string &missing)
+{
+    return "Not found in the game: " + missing;
+}
+
+// Adds the method to missing unless it resolves.
+static void Need(std::string &missing, const char *ns, const char *cls, const char *name, int paramCount)
+{
+    if (!Resolve(ns, cls, name, paramCount))
+        AddMissing(missing, Describe(ns, cls, name));
 }
 
 template <class Fn>
 static Fn As(const Method &m) { return reinterpret_cast<Fn>(m.ptr); }
 
-// Install a MinHook detour on a resolved method; returns the original trampoline.
+// What became of the hooks one cheat relies on.
+struct HookGroup
+{
+    int installed = 0;
+    std::string missing; // targets that were not found
+    std::string failed;  // the first one MinHook could not hook
+
+    std::string Error() const { return missing.empty() ? failed : NotFound(missing); }
+};
+
+// The build folds methods whose machine code is identical into one function, so two names can
+// resolve to one address, and the hook already there then runs for both. That is only right when
+// the two detours do the same thing: hooks that may stand in for each other share a family.
+enum HookFamily
+{
+    kOwnHook = 0,   // shares with nothing
+    kStarCountHook, // returns 3 stars on the level being finished perfectly
+};
+
+struct InstalledHook
+{
+    HookFamily family;
+    void *original;
+    std::string name;
+};
+
+static std::unordered_map<void *, InstalledHook> g_hooksByTarget;
+
+// Install a MinHook detour on a resolved method, with the original trampoline in original.
+// original is set before the hook goes live, so the detour never runs without it.
 template <class Fn>
-static Fn InstallHook(const char *ns, const char *cls, const char *name, int paramCount, void *detour)
+static void InstallHook(const char *ns, const char *cls, const char *name, int paramCount, void *detour,
+                        Fn &original, HookGroup &group, HookFamily family = kOwnHook)
 {
     Method m = Resolve(ns, cls, name, paramCount);
     if (!m)
     {
-        std::cout << "[!] hook target not found: " << ns << "." << cls << "::" << name << "\n";
-        return nullptr;
+        gcm::Log() << "[!] hook target not found: " << Describe(ns, cls, name);
+        AddMissing(group.missing, Describe(ns, cls, name));
+        return;
     }
+
+    if (auto it = g_hooksByTarget.find(m.ptr); it != g_hooksByTarget.end())
+    {
+        const InstalledHook &shared = it->second;
+        if (family != kOwnHook && shared.family == family)
+        {
+            gcm::Log() << "[+] " << Describe(ns, cls, name) << " shares its code with " << shared.name
+                       << ", whose hook covers it.";
+            original = reinterpret_cast<Fn>(shared.original);
+            ++group.installed;
+            return;
+        }
+        gcm::Log() << "[!] " << Describe(ns, cls, name) << " shares its code with " << shared.name;
+        if (group.failed.empty())
+            group.failed = "Failed to hook " + Describe(ns, cls, name) + ": it shares its code with " + shared.name + ".";
+        return;
+    }
+
     void *orig = nullptr;
-    if (MH_CreateHook(m.ptr, detour, &orig) == MH_OK && MH_EnableHook(m.ptr) == MH_OK)
-        return reinterpret_cast<Fn>(orig);
-    std::cout << "[!] MinHook failed for " << ns << "." << cls << "::" << name << "\n";
-    return nullptr;
+    MH_STATUS status = MH_CreateHook(m.ptr, detour, &orig);
+    if (status == MH_OK)
+    {
+        original = reinterpret_cast<Fn>(orig);
+        status = MH_EnableHook(m.ptr);
+        if (status == MH_OK)
+        {
+            g_hooksByTarget.emplace(m.ptr, InstalledHook{family, orig, Describe(ns, cls, name)});
+            ++group.installed;
+            return;
+        }
+        original = nullptr;
+    }
+    gcm::Log() << "[!] MinHook failed for " << Describe(ns, cls, name) << ": " << MH_StatusToString(status);
+    if (group.failed.empty())
+        group.failed = "Failed to hook " + Describe(ns, cls, name) + ": " + MH_StatusToString(status);
 }
 
 // Note: we deliberately do NOT heap-scan for instances. A scan for "object whose
@@ -125,12 +230,12 @@ static Fn InstallHook(const char *ns, const char *cls, const char *name, int par
 
 static bool g_initialized = false;
 
-// command requests (set by exported funcs, applied on the game thread)
-static bool g_setStarsReq = false; static int g_starsValue = 0;
-static bool g_setNotesReq = false; static int g_notesValue = 0;
+// a finish waiting through the level's "tap to play" state for the line to move, and the click it
+// answers (game thread only)
 static bool g_finishReq = false;
-static bool g_unlockReq = false;
-static bool g_noCollision = false;
+static uint64_t g_finishOrigin = 0;
+
+static bool g_noCollision = false; // set by the export, read by the kill detours
 
 // captured instances
 static void *g_coins = nullptr;       // CoinsController
@@ -166,6 +271,18 @@ static GetPtrInst_t o_GetSettings = nullptr;
 static VoidInst_t o_SkinTabShow = nullptr;
 static VoidInst_t o_HatsTabShow = nullptr;
 
+// why a cheat cannot run, kept from Initialize so every later call can say so
+static std::string g_frameHookError;    // UpdateLoopHandler.Update, which every queued command runs from
+static std::string g_perfectHookError;  // the forced perfect-result getters
+static std::string g_killHookError;     // set only when no death path at all could be hooked
+static std::string g_settingsHookError; // get_Settings, which captures the skins controller
+
+// Predicted refusals, so translations.json keys.
+static const char *kStartLevel = "Please start a level first.";
+static const char *kStarsNotLoaded = "The game has not loaded the star count yet.";
+static const char *kOpenSkins = "Please open the skins tab in the store first.";
+static const char *kLevelLeft = "The level was left before the line started moving.";
+
 // =============================================================
 // Cheat application (always called on the game thread, from a hook)
 // =============================================================
@@ -194,34 +311,34 @@ static bool BuildEInt(int value, EInt &out)
 }
 
 // Original working method: set the eint value directly via the setter, then refresh the UI.
-static bool ApplyStars(int value)
+static std::string ApplyStars(int value)
 {
     if (value < 0)
         value = 0;
     void *coinsClass = MemRes::GetClass(N::MONET, "CoinsController");
     void *inst = g_coins ? g_coins : MemRes::GetSingleton(coinsClass); // singleton, no hook needed
     if (!inst || !coinsClass)
-        return false;
+        return kStarsNotLoaded;
 
     EInt e{};
     if (!BuildEInt(value, e))
-        return false;
+        return NotFound("DancingLine.Security.eint::op_Implicit(int)");
 
     Method setCoins = Resolve(N::MONET, "CoinsController", "set_Coins", 1);
     if (!setCoins)
-        return false;
+        return NotFound(Describe(N::MONET, "CoinsController", "set_Coins"));
     reinterpret_cast<SetCoinsEInt_t>(setCoins.ptr)(inst, e, setCoins.mi);
 
     if (Method rc = Resolve(N::MONET, "CoinsController", "RefreshCounter", 0))
         As<VoidInst_t>(rc)(inst, rc.mi);
     CallSaveData();
-    std::cout << "[+] Stars set to " << value << ".\n";
-    return true;
+    gcm::Log() << "[+] Stars set to " << value << ".";
+    return gcm::kOk;
 }
 
 // Original working method: add/reduce by delta (these fire the note-counter change event
 // that refreshes the UI; the direct set_MusicialNoteAmount setter does not). All static.
-static bool ApplyNotes(int value)
+static std::string ApplyNotes(int value)
 {
     if (value < 0)
         value = 0;
@@ -229,7 +346,7 @@ static bool ApplyNotes(int value)
     Method add = Resolve(N::MUSIC, "MusicialManager", "addMusicNote", 1);
     Method reduce = Resolve(N::MUSIC, "MusicialManager", "reduceMusicNote", 1);
     if (!get || !add || !reduce)
-        return false;
+        return NotFound(Describe(N::MUSIC, "MusicialManager", "get_MusicialNoteAmount/addMusicNote/reduceMusicNote"));
     int cur = As<StaticGetInt_t>(get)(get.mi);
     int delta = value - cur;
     if (delta > 0)
@@ -237,8 +354,8 @@ static bool ApplyNotes(int value)
     else if (delta < 0)
         As<StaticSetInt_t>(reduce)(-delta, reduce.mi);
     CallSaveData();
-    std::cout << "[+] Notes set to " << value << " (was " << cur << ").\n";
-    return true;
+    gcm::Log() << "[+] Notes set to " << value << " (was " << cur << ").";
+    return gcm::kOk;
 }
 
 static void ApplyPerfectStats(void *klass, void *level)
@@ -251,8 +368,8 @@ static void ApplyPerfectStats(void *klass, void *level)
         As<IntInst_t>(m)(level, crowns, m.mi);
     if (Method m = Resolve(N::LEVEL, "LevelBase", "set_DiamontsCollected", 1))
         As<IntInst_t>(m)(level, diamonds, m.mi);
-    if (Method m = Resolve(N::LEVEL, "LevelBase", "set_IsPerfectReachedBefore", 1))
-        As<BoolInst_t>(m)(level, true, m.mi);
+    // IsPerfectReachedBefore has no setter since the 2026-11-28 build: the level's progress save
+    // records a perfect run from get_IsPerfectOnCurrentRun, which the perfect hooks answer true.
 
     int diamondsOff = MemRes::FindFieldOffset(klass, "_currentDiamontsCollected");
     if (diamondsOff >= 0)
@@ -283,8 +400,8 @@ static bool LevelIsPlaying(void *level)
 
 // True only when `level` is the on-screen, playable level — i.e. the "ready / tap to play"
 // pre-level state or the line-moving in-level state. False on the menu, store, level-select,
-// and the post-run results screen. Used to decide whether a finish request is honored or
-// silently dropped, so triggering "Finish Level Perfectly" outside a level does nothing.
+// and the post-run results screen. What a finish checks as it runs, and again on every frame it
+// waits for the line to move.
 static bool LevelIsActiveContext(void *level)
 {
     if (!level)
@@ -303,62 +420,78 @@ static bool LevelIsActiveContext(void *level)
     return false;
 }
 
-static bool g_finishWaitLogged = false;
-static bool g_finishDropLogged = false;
-
-static bool ApplyFinishLevel()
+static bool InLevel(void *level)
 {
-    if (g_finishing)
-        return true; // re-entrant call (e.g. a kill fires mid-sequence): no-op
-    void *level = GetCurrentLevel();
+    return level && MemRes::GetClass(N::LEVEL, "LevelBase") && LevelIsActiveContext(level);
+}
+
+// The finish itself. It calls back into the game, which re-enters the update and kill hooks; Pump
+// does not run again from inside itself, and the kill detours suppress death while g_finishing.
+static void FinishLevel(void *level)
+{
     void *klass = MemRes::GetClass(N::LEVEL, "LevelBase");
-
-    // Not in a level (menu / store / level-select / results screen): drop the request so it
-    // does nothing, instead of letting it linger and fire when the next level starts moving.
-    if (!level || !klass || !LevelIsActiveContext(level))
-    {
-        if (!g_finishDropLogged)
-        {
-            std::cout << "[*] Finish Level Perfectly ignored (not in a level).\n";
-            g_finishDropLogged = true;
-        }
-        return true; // clears g_finishReq in Pump
-    }
-
-    if (!LevelIsPlaying(level))
-    {
-        // In a level but still in the "ready / tap to play" pre-level state: keep it queued
-        // and let it apply the moment the line starts moving.
-        if (!g_finishWaitLogged)
-        {
-            std::cout << "[*] Finish Level Perfectly queued until the line starts moving.\n";
-            g_finishWaitLogged = true;
-        }
-        return false; // wait for the actual in-level state
-    }
-    g_finishWaitLogged = false;
-    g_finishDropLogged = false;
-
-    // One-shot: clear the request and mark "finishing" up front so the heavy CompleteLevel/
-    // ShowLevelAfterCompleted sequence runs exactly once, even though calling them re-enters
-    // the game's update/kill hooks. Kill detours suppress death while g_finishing is set.
     g_finishing = true;
-    g_finishReq = false;
     g_forcePerfect = true;
     g_perfectLevel = level;
     ApplyPerfectStats(klass, level);
 
     if (Method m = Resolve(N::LEVEL, "LevelBase", "Reached100", 0))
         As<VoidInst_t>(m)(level, m.mi);
+    // CompleteLevel schedules the rest itself: since the 2026-11-28 build (which dropped
+    // ShowLevelAfterCompleted) it Invokes ExitLevel after the level's delay, which records the
+    // result and opens the results panel. The perfect hooks stay on for this level until then.
     if (Method m = Resolve(N::LEVEL, "LevelBase", "CompleteLevel", 0))
-        As<VoidInst_t>(m)(level, m.mi);
-    if (Method m = Resolve(N::LEVEL, "LevelBase", "ShowLevelAfterCompleted", 0))
         As<VoidInst_t>(m)(level, m.mi);
     ApplyPerfectStats(klass, level);
     CallSaveData();
     g_finishing = false;
-    std::cout << "[+] Finish Level Perfectly applied.\n";
-    return true;
+    gcm::Log() << "[+] Finish Level Perfectly applied.";
+}
+
+// Finish Level Perfectly, on the game thread. In the "ready / tap to play" state before the line
+// moves there is nothing to finish yet, so the request is kept, with the click it answers, until it
+// is; FinishWhenMoving() applies it then.
+static std::string FinishLevelNow(uint64_t origin)
+{
+    if (g_finishReq)
+    {
+        gcm::Log() << "[*] Finish Level Perfectly already pending; ignoring repeat.";
+        return gcm::kOk;
+    }
+
+    void *level = GetCurrentLevel();
+    if (!InLevel(level))
+        return kStartLevel;
+
+    if (!LevelIsPlaying(level))
+    {
+        g_finishReq = true;
+        g_finishOrigin = origin;
+        gcm::Log() << "[*] Finish Level Perfectly queued until the line starts moving.";
+        return gcm::kOk;
+    }
+
+    FinishLevel(level);
+    return gcm::kOk;
+}
+
+// Every frame a finish waits: applied once the line moves, and reported against its click if the
+// level is left first.
+static void FinishWhenMoving()
+{
+    void *level = GetCurrentLevel();
+    if (!InLevel(level))
+    {
+        g_finishReq = false;
+        gcm::ReportFailure(g_finishOrigin, kLevelLeft);
+        return;
+    }
+
+    if (LevelIsPlaying(level))
+    {
+        g_finishReq = false;
+        FinishLevel(level);
+    }
 }
 
 // Original working method: get the LineCustomizationController, enumerate get_Settings()
@@ -425,41 +558,38 @@ static bool RefreshStoreTab(const char *className)
     return true;
 }
 
-static bool ApplyUnlock()
+static std::string ApplyUnlock()
 {
     // Hats (OrnamentController.setHaveActReward, static) apply immediately, once.
     if (!g_hatsDone && UnlockLineHats() >= 0)
         g_hatsDone = true;
 
-    // Skins need the LineCustomizationController, which is created lazily. Keep the request
-    // queued (return false) until it exists, so opening the customization screen completes it.
+    // Skins need the LineCustomizationController, which is created lazily, once the skins tab in
+    // the store has shown.
     int skins = UnlockLineSkins();
     if (skins < 0)
-        return false;
+        return g_settingsHookError.empty() ? kOpenSkins : g_settingsHookError;
 
     CallSaveData();
     g_unlockApplied = true;               // make each tab refresh itself when next shown
     RefreshStoreTab("StorePanelTabSkin"); // refresh the currently-visible tab now
     RefreshStoreTab("StorePanelTabHats");
-    std::cout << "[+] Unlock applied. skins changed=" << skins << " hatsDone=" << g_hatsDone << "\n";
-    return true;
+    gcm::Log() << "[+] Unlock applied. skins changed=" << skins << " hatsDone=" << g_hatsDone;
+    return gcm::kOk;
 }
 
-// pump all queued commands (runs on the game thread)
+// Runs the queued commands, and a finish waiting for the line to move (on the game thread). A
+// command calls back into the game, which can re-enter the update hooks; the guard keeps that from
+// running the queue again from inside itself.
 static bool g_pumping = false;
 static void Pump()
 {
     if (g_pumping)
         return;
     g_pumping = true;
-    if (g_setStarsReq && ApplyStars(g_starsValue))
-        g_setStarsReq = false;
-    if (g_setNotesReq && ApplyNotes(g_notesValue))
-        g_setNotesReq = false;
-    if (g_finishReq && ApplyFinishLevel())
-        g_finishReq = false;
-    if (g_unlockReq && ApplyUnlock())
-        g_unlockReq = false;
+    gcm::RunQueued();
+    if (g_finishReq)
+        FinishWhenMoving();
     g_pumping = false;
 }
 
@@ -614,141 +744,247 @@ static void Detour_FakeKilled(void *inst, const void *method)
 // Initialization
 // =============================================================
 
-static bool Initialize()
+static std::mutex g_initLock;
+
+static bool Initialize(std::string &error)
 {
+    std::lock_guard<std::mutex> lock(g_initLock);
     if (g_initialized)
         return true;
 
     if (!MemRes::Init())
     {
-        std::cout << "[!] MemRes::Init failed (no Assembly-CSharp image).\n";
+        if (!GetModuleHandleA("GameAssembly.dll"))
+            error = "GameAssembly.dll is not loaded in the game.";
+        else if (MemRes::g_images.empty())
+            error = "Could not find the Assembly-CSharp image in the game's memory.";
+        else
+            error = "Could not find any Assembly-CSharp class in the game's memory.";
+        gcm::Log() << "[!] MemRes::Init failed: " << error;
         return false;
     }
-    std::cout << "[+] Resolver ready. classes=" << MemRes::g_classes.size() << "\n";
+    gcm::Log() << "[+] Resolver ready. classes=" << MemRes::g_classes.size();
 
-    MH_Initialize();
+    const MH_STATUS status = MH_Initialize();
+    if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
+    {
+        error = std::string("Failed to initialize MinHook: ") + MH_StatusToString(status);
+        return false;
+    }
+
+    HookGroup frame, capture, settings, perfect, kill;
 
     // tick sources (apply queued commands on the game thread). UpdateLoopHandler.Update fires
     // every frame in every screen (menu included); LevelBase.OnUpdate also captures the level.
-    o_UpdateLoop = InstallHook<VoidInst_t>(N::GAMELOOP, "UpdateLoopHandler", "Update", 0, (void *)Detour_UpdateLoop);
-    o_LevelOnUpdate = InstallHook<OnUpdate_t>(N::LEVEL, "LevelBase", "OnUpdate", 3, (void *)Detour_LevelOnUpdate);
-    o_CoinsStart = InstallHook<VoidInst_t>(N::MONET, "CoinsController", "Start", 0, (void *)Detour_CoinsStart);
-    o_CoinsRefresh = InstallHook<VoidInst_t>(N::MONET, "CoinsController", "RefreshCounter", 0, (void *)Detour_CoinsRefresh);
-    o_GetSettings = InstallHook<GetPtrInst_t>(N::CUSTOM, "LineCustomizationController", "get_Settings", 0, (void *)Detour_GetSettings);
-    o_SkinTabShow = InstallHook<VoidInst_t>(N::STORE, "StorePanelTabSkin", "Show", 0, (void *)Detour_SkinTabShow);
-    o_HatsTabShow = InstallHook<VoidInst_t>(N::STORE, "StorePanelTabHats", "Show", 0, (void *)Detour_HatsTabShow);
+    InstallHook(N::GAMELOOP, "UpdateLoopHandler", "Update", 0, (void *)Detour_UpdateLoop, o_UpdateLoop, frame);
+    InstallHook(N::LEVEL, "LevelBase", "OnUpdate", 3, (void *)Detour_LevelOnUpdate, o_LevelOnUpdate, capture);
+    InstallHook(N::MONET, "CoinsController", "Start", 0, (void *)Detour_CoinsStart, o_CoinsStart, capture);
+    InstallHook(N::MONET, "CoinsController", "RefreshCounter", 0, (void *)Detour_CoinsRefresh, o_CoinsRefresh, capture);
+    InstallHook(N::CUSTOM, "LineCustomizationController", "get_Settings", 0, (void *)Detour_GetSettings, o_GetSettings, settings);
+    InstallHook(N::STORE, "StorePanelTabSkin", "Show", 0, (void *)Detour_SkinTabShow, o_SkinTabShow, capture);
+    InstallHook(N::STORE, "StorePanelTabHats", "Show", 0, (void *)Detour_HatsTabShow, o_HatsTabShow, capture);
 
     // forced perfect-result getters
-    o_RunStars = InstallHook<GetIntInst_t>(N::LEVEL, "LevelBase", "get_CurrentRunStars", 0, (void *)Detour_RunStars);
-    o_RunStarsCollected = InstallHook<GetIntInst_t>(N::LEVEL, "LevelBase", "get_CurrentRunStarsCollected", 0, (void *)Detour_RunStarsCollected);
-    o_RunStarsWhenDie = InstallHook<GetIntInst_t>(N::LEVEL, "LevelBase", "get_CurrentRunStarsCollectedWhenDie", 0, (void *)Detour_RunStarsWhenDie);
-    o_RunDiamonds = InstallHook<GetIntInst_t>(N::LEVEL, "LevelBase", "get_CurrentDiamontsCollected", 0, (void *)Detour_RunDiamonds);
-    o_IsPerfect = InstallHook<GetBoolInst_t>(N::LEVEL, "LevelBase", "get_IsPerfectOnCurrentRun", 0, (void *)Detour_IsPerfect);
+    InstallHook(N::LEVEL, "LevelBase", "get_CurrentRunStars", 0, (void *)Detour_RunStars, o_RunStars, perfect, kStarCountHook);
+    InstallHook(N::LEVEL, "LevelBase", "get_CurrentRunStarsCollected", 0, (void *)Detour_RunStarsCollected, o_RunStarsCollected, perfect, kStarCountHook);
+    InstallHook(N::LEVEL, "LevelBase", "get_CurrentRunStarsCollectedWhenDie", 0, (void *)Detour_RunStarsWhenDie, o_RunStarsWhenDie, perfect, kStarCountHook);
+    InstallHook(N::LEVEL, "LevelBase", "get_CurrentDiamontsCollected", 0, (void *)Detour_RunDiamonds, o_RunDiamonds, perfect);
+    InstallHook(N::LEVEL, "LevelBase", "get_IsPerfectOnCurrentRun", 0, (void *)Detour_IsPerfect, o_IsPerfect, perfect);
 
     // no-collision / finish-on-death hooks
-    o_HeroKill = InstallHook<Kill_t>(N::CHAR, "Hero", "Kill", 1, (void *)Detour_HeroKill);
-    o_HeroClassicKill = InstallHook<Kill_t>(N::CHAR, "HeroClassic", "Kill", 1, (void *)Detour_HeroClassicKill);
-    o_HeroCollision = InstallHook<Kill_t>(N::CHAR, "Hero", "OnCollisionEnter", 1, (void *)Detour_HeroCollision);
-    o_CharKilled = InstallHook<VoidInst_t>(N::CHAR, "GameCharacter", "Killed", 0, (void *)Detour_CharKilled);
-    o_LevelHeroKilled = InstallHook<HeroKilled_t>(N::LEVEL, "LevelBase", "HeroKilled", 1, (void *)Detour_LevelHeroKilled);
-    o_KillHaracter = InstallHook<VoidInst_t>(N::DL, "KillHaracter", "Kill", 0, (void *)Detour_KillHaracter);
-    o_LevelBorder = InstallHook<Kill_t>(N::LEVEL_TRIG, "LevelBorder", "OnTriggerEnter", 1, (void *)Detour_LevelBorder);
-    o_FakeKilled = InstallHook<VoidInst_t>(N::LEVEL_THELINE, "FakeGameCharacter", "Killed", 0, (void *)Detour_FakeKilled);
+    InstallHook(N::CHAR, "Hero", "Kill", 1, (void *)Detour_HeroKill, o_HeroKill, kill);
+    InstallHook(N::CHAR, "HeroClassic", "Kill", 1, (void *)Detour_HeroClassicKill, o_HeroClassicKill, kill);
+    InstallHook(N::CHAR, "Hero", "OnCollisionEnter", 1, (void *)Detour_HeroCollision, o_HeroCollision, kill);
+    InstallHook(N::CHAR, "GameCharacter", "Killed", 0, (void *)Detour_CharKilled, o_CharKilled, kill);
+    InstallHook(N::LEVEL, "LevelBase", "HeroKilled", 1, (void *)Detour_LevelHeroKilled, o_LevelHeroKilled, kill);
+    InstallHook(N::DL, "KillHaracter", "Kill", 0, (void *)Detour_KillHaracter, o_KillHaracter, kill);
+    InstallHook(N::LEVEL_TRIG, "LevelBorder", "OnTriggerEnter", 1, (void *)Detour_LevelBorder, o_LevelBorder, kill);
+    InstallHook(N::LEVEL_THELINE, "FakeGameCharacter", "Killed", 0, (void *)Detour_FakeKilled, o_FakeKilled, kill);
+
+    g_frameHookError = frame.installed ? "" : frame.Error();
+    g_settingsHookError = settings.installed ? "" : settings.Error();
+    g_perfectHookError = perfect.installed == 5 ? "" : perfect.Error();
+    // Some death paths belong to single levels, whose classes the game may not have loaded yet,
+    // so No Collision goes ahead with the ones that could be hooked and is refused only with none.
+    g_killHookError = kill.installed ? "" : kill.Error();
 
     g_initialized = true;
-    std::cout << "[+] Dancing Line trainer initialized.\n";
+    gcm::Log() << "[+] Dancing Line trainer initialized.";
     return true;
 }
 
 // =============================================================
-// Exported cheat functions (run on injected remote threads; set flags only)
+// Checks made before a command is queued (on the export's thread: memory reads only)
 // =============================================================
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetStars(LPVOID lpParam)
+static bool CheckFrameHook(std::string &error)
 {
-    if (!Initialize())
-        return 0;
-    g_starsValue = *reinterpret_cast<int *>(lpParam);
-    g_setStarsReq = true;
-    std::cout << "[+] Set Stars requested: " << g_starsValue << "\n";
-    return 1;
+    if (o_UpdateLoop)
+        return true;
+    error = g_frameHookError;
+    return false;
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetNotes(LPVOID lpParam)
+static bool CheckSetStars(std::string &error)
 {
-    if (!Initialize())
-        return 0;
-    g_notesValue = *reinterpret_cast<int *>(lpParam);
-    g_setNotesReq = true;
-    std::cout << "[+] Set Notes requested: " << g_notesValue << "\n";
-    return 1;
-}
+    if (!CheckFrameHook(error))
+        return false;
 
-extern "C" __declspec(dllexport) DWORD WINAPI FinishLevelPerfectly(LPVOID lpParam)
-{
-    if (!Initialize())
-        return 0;
-    // Prevent multiple queuing: ignore repeat presses while a request is pending or applying.
-    if (g_finishReq || g_finishing)
+    std::string missing;
+    Need(missing, N::MONET, "CoinsController", "set_Coins", 1);
+    void *eintClass = MemRes::GetClass("DancingLine.Security", "eint");
+    if (!eintClass || !MemRes::FindMethodInfoP0(eintClass, "op_Implicit", 1, MemRes::IL2CPP_TYPE_I4))
+        AddMissing(missing, "DancingLine.Security.eint::op_Implicit(int)");
+    if (!missing.empty())
     {
-        std::cout << "[*] Finish Level Perfectly already pending; ignoring repeat.\n";
-        return 1;
+        error = NotFound(missing);
+        return false;
     }
-    // The game thread decides (next tick) whether we're actually in a level: it honors the
-    // request in the ready / in-level states and silently drops it everywhere else.
-    g_finishWaitLogged = false;
-    g_finishDropLogged = false;
-    g_finishReq = true;
-    std::cout << "[+] Finish Level Perfectly requested.\n";
-    return 1;
-}
 
-extern "C" __declspec(dllexport) DWORD WINAPI UnlockAllSkinsAndDecorations(LPVOID lpParam)
-{
-    if (!Initialize())
-        return 0;
-    g_unlockReq = true;
-    std::cout << "[+] Unlock All queued.\n";
-    return 1;
-}
-
-extern "C" __declspec(dllexport) DWORD WINAPI ToggleNoCollision(LPVOID lpParam)
-{
-    if (!Initialize())
-        return 0;
-    g_noCollision = *reinterpret_cast<bool *>(lpParam);
-    std::cout << "[+] No Collision: " << (g_noCollision ? "ON" : "OFF") << "\n";
-    return 1;
-}
-
-// =============================================================
-// DllMain
-// =============================================================
-
-DWORD WINAPI MainThread(HMODULE)
-{
-#ifdef _DEBUG
-    AllocConsole();
-    freopen_s(reinterpret_cast<FILE **>(stdout), "CONOUT$", "w", stdout);
-
-    // Disable the console's QuickEdit mode. Otherwise a click (or click-drag) in the console
-    // enters text-selection mode, which blocks the next WriteConsole until you click away. Since
-    // the cheats log through std::cout from inside the detours (i.e. on the game's own threads),
-    // that selection would stall the game thread and freeze the whole game.
-    HANDLE hConIn = GetStdHandle(STD_INPUT_HANDLE);
-    DWORD conMode = 0;
-    if (hConIn != INVALID_HANDLE_VALUE && GetConsoleMode(hConIn, &conMode))
-        SetConsoleMode(hConIn, (conMode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS);
-#endif
-    return 0;
-}
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
-{
-    if (reason == DLL_PROCESS_ATTACH)
+    if (!g_coins && !MemRes::GetSingleton(MemRes::GetClass(N::MONET, "CoinsController")))
     {
-        DisableThreadLibraryCalls(hModule);
-        CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(MainThread), hModule, 0, nullptr);
+        error = kStarsNotLoaded;
+        return false;
     }
-    return TRUE;
+    return true;
+}
+
+static bool CheckSetNotes(std::string &error)
+{
+    if (!CheckFrameHook(error))
+        return false;
+
+    std::string missing;
+    Need(missing, N::MUSIC, "MusicialManager", "get_MusicialNoteAmount", 0);
+    Need(missing, N::MUSIC, "MusicialManager", "addMusicNote", 1);
+    Need(missing, N::MUSIC, "MusicialManager", "reduceMusicNote", 1);
+    if (!missing.empty())
+    {
+        error = NotFound(missing);
+        return false;
+    }
+    return true;
+}
+
+static bool CheckFinishLevel(std::string &error)
+{
+    if (!CheckFrameHook(error))
+        return false;
+    if (!g_perfectHookError.empty())
+    {
+        error = g_perfectHookError;
+        return false;
+    }
+
+    std::string missing;
+    const char *levelMethods[] = {"get_IsRunCompleted", "get_IsPlaying", "get_AreResourcesLoaded",
+                                  "Reached100", "CompleteLevel"};
+    for (const char *name : levelMethods)
+        Need(missing, N::LEVEL, "LevelBase", name, 0);
+    const char *statSetters[] = {"StarReached", "set_StarsCollected", "set_DiamontsCollected"};
+    for (const char *name : statSetters)
+        Need(missing, N::LEVEL, "LevelBase", name, 1);
+    if (!missing.empty())
+    {
+        error = NotFound(missing);
+        return false;
+    }
+    return true;
+}
+
+static bool CheckUnlock(std::string &error)
+{
+    if (!CheckFrameHook(error))
+        return false;
+
+    std::string missing;
+    Need(missing, N::GLOBAL, "OrnamentController", "setHaveActReward", 1);
+    Need(missing, N::CUSTOM, "LineCustomizationController", "get_Settings", 0);
+    if (!missing.empty())
+    {
+        error = NotFound(missing);
+        return false;
+    }
+
+    // The skins controller is created lazily and caught by the get_Settings hook as the skins
+    // tab shows; without the hook, opening the tab would not help.
+    if (!g_customCtrl && !MemRes::GetSingleton(MemRes::GetClass(N::CUSTOM, "LineCustomizationController")))
+    {
+        error = g_settingsHookError.empty() ? kOpenSkins : g_settingsHookError;
+        return false;
+    }
+    return true;
+}
+
+// =============================================================
+// Exports (called by the trainer on remote threads; see NativePayload.h)
+// =============================================================
+
+extern "C" __declspec(dllexport) DWORD WINAPI SetStars(LPVOID call)
+{
+    return gcm::Serve<int>(call, [](int value) -> std::string
+    {
+        std::string error;
+        if (!Initialize(error) || !CheckSetStars(error))
+            return error;
+
+        gcm::Log() << "[+] Set Stars requested: " << value;
+        return gcm::RunCheat([value] { return ApplyStars(value); });
+    });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI SetNotes(LPVOID call)
+{
+    return gcm::Serve<int>(call, [](int value) -> std::string
+    {
+        std::string error;
+        if (!Initialize(error) || !CheckSetNotes(error))
+            return error;
+
+        gcm::Log() << "[+] Set Notes requested: " << value;
+        return gcm::RunCheat([value] { return ApplyNotes(value); });
+    });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI FinishLevelPerfectly(LPVOID call)
+{
+    return gcm::Serve(call, []() -> std::string
+    {
+        std::string error;
+        if (!Initialize(error) || !CheckFinishLevel(error))
+            return error;
+
+        gcm::Log() << "[+] Finish Level Perfectly requested.";
+        const uint64_t origin = gcm::CallOrigin(); // a finish that waits for the line answers to it later
+        return gcm::RunCheat([origin] { return FinishLevelNow(origin); });
+    });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI UnlockAllSkinsAndDecorations(LPVOID call)
+{
+    return gcm::Serve(call, []() -> std::string
+    {
+        std::string error;
+        if (!Initialize(error) || !CheckUnlock(error))
+            return error;
+
+        gcm::Log() << "[+] Unlock All requested.";
+        return gcm::RunCheat(ApplyUnlock);
+    });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI ToggleNoCollision(LPVOID call)
+{
+    return gcm::Serve<bool>(call, [](bool enable) -> std::string
+    {
+        std::string error;
+        if (!Initialize(error))
+            return error;
+        if (!g_killHookError.empty())
+            return g_killHookError;
+
+        g_noCollision = enable;
+        gcm::Log() << "[+] No Collision: " << (g_noCollision ? "ON" : "OFF");
+        return gcm::kOk;
+    });
 }

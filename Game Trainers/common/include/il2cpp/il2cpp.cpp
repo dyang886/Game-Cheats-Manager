@@ -1,4 +1,5 @@
 #include "il2cpp.h"
+#include "../NativePayload.h"
 
 
 namespace IL2CPP {
@@ -16,7 +17,7 @@ namespace IL2CPP {
 		void* game_assembly = memory.find_module("GameAssembly.dll");
 
 		if (!game_assembly) {
-			printf("[!] CRITICAL: Could not find GameAssembly.dll module!\n");
+			gcm::Log("[!] CRITICAL: Could not find GameAssembly.dll module!");
 			return false;
 		}
 
@@ -52,7 +53,7 @@ namespace IL2CPP {
 		{
 			if (!api.address)
 			{
-				printf("[!] Missing IL2CPP API export: %s\n", api.name);
+				gcm::Log() << "[!] Missing IL2CPP API export: " << api.name;
 				missingRequiredApi = true;
 			}
 		}
@@ -63,7 +64,7 @@ namespace IL2CPP {
 		domain = API::il2cpp_domain_get();
 		if (!domain)
 		{
-			printf("[!] il2cpp_domain_get returned null.\n");
+			gcm::Log("[!] il2cpp_domain_get returned null.");
 			return false;
 		}
 

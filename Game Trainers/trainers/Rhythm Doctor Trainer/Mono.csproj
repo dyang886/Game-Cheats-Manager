@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Mono.cs" />
+    <!-- What every Mono payload shares: the dispatcher, RunCheat, the channel to the trainer. -->
+    <Compile Include="..\..\common\include\MonoPayload.cs" Link="MonoPayload.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="UnityEngine">

@@ -4,26 +4,32 @@
     <OutputType>Library</OutputType>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Mono.cs" />
+    <!-- What every Mono payload shares: the dispatcher, RunCheat, the channel to the trainer. -->
+    <Compile Include="..\..\common\include\MonoPayload.cs" Link="MonoPayload.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="UnityEngine">
-      <HintPath>D:/Program Files/Steam/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.dll</HintPath>
+      <HintPath>F:/SteamLibrary/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>D:/Program Files/Steam/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>F:/SteamLibrary/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>D:/Program Files/Steam/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.AnimationModule.dll</HintPath>
+      <HintPath>F:/SteamLibrary/steamapps/common/Rubinite/Rubinite_Data/Managed/UnityEngine.AnimationModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Assembly-CSharp">
-      <HintPath>D:/Program Files/Steam/steamapps/common/Rubinite/Rubinite_Data/Managed/Assembly-CSharp.dll</HintPath>
+      <HintPath>F:/SteamLibrary/steamapps/common/Rubinite/Rubinite_Data/Managed/Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="PugTool">
-      <HintPath>D:/Program Files/Steam/steamapps/common/Rubinite/Rubinite_Data/Managed/PugTool.dll</HintPath>
+      <HintPath>F:/SteamLibrary/steamapps/common/Rubinite/Rubinite_Data/Managed/PugTool.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

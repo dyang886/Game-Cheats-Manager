@@ -295,9 +295,12 @@ public:
 DUMPER7_ASSERTS_UPackageMap;
 
 // Class CoreUObject.Interface
-// 0x0000 (0x0000 - 0x0000)
-class IInterface final
+// 0x0008 (0x0008 - 0x0000)
+class IInterface
 {
+public:
+	void*                                         VTable;                                            // 0x0000(0x0008)(NOT AUTO-GENERATED PROPERTY)
+
 public:
 	static class UClass* StaticClass()
 	{

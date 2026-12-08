@@ -431,8 +431,8 @@ public:
 		: X(X), Y(Y), Z(Z)
 	{
 	}
-	constexpr FVector(const FVector& other)
-		: X(other.X), Y(other.Y), Z(other.Z)
+	constexpr FVector(const FVector& Other)
+		: X(Other.X), Y(Other.Y), Z(Other.Z)
 	{
 	}
 	FVector& Normalize()
@@ -477,11 +477,11 @@ public:
 	
 		return *this;
 	}
-	FVector& operator=(const FVector& other)
+	FVector& operator=(const FVector& Other)
 	{
-		X = other.X;
-		Y = other.Y;
-		Z = other.Z;
+		X = Other.X;
+		Y = Other.Y;
+		Z = Other.Z;
 	
 		return *this;
 	}
@@ -580,8 +580,8 @@ public:
 		: X(X), Y(Y)
 	{
 	}
-	constexpr FVector2D(const FVector2D& other)
-		: X(other.X), Y(other.Y)
+	constexpr FVector2D(const FVector2D& Other)
+		: X(Other.X), Y(Other.Y)
 	{
 	}
 	FVector2D& Normalize()
@@ -626,10 +626,10 @@ public:
 	
 		return *this;
 	}
-	FVector2D& operator=(const FVector2D& other)
+	FVector2D& operator=(const FVector2D& Other)
 	{
-		X = other.X;
-		Y = other.Y;
+		X = Other.X;
+		Y = Other.Y;
 	
 		return *this;
 	}
@@ -757,8 +757,8 @@ public:
 		: Pitch(Pitch), Yaw(Yaw), Roll(Roll)
 	{
 	}
-	constexpr FRotator(const FRotator& other)
-		: Pitch(other.Pitch), Yaw(other.Yaw), Roll(other.Roll)
+	constexpr FRotator(const FRotator& Other)
+		: Pitch(Other.Pitch), Yaw(Other.Yaw), Roll(Other.Roll)
 	{
 	}
 	FRotator& Normalize()
@@ -961,8 +961,24 @@ struct FBox final
 public:
 	struct FVector                                Min;                                               // 0x0000(0x000C)(Edit, BlueprintVisible, ZeroConstructor, SaveGame, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 	struct FVector                                Max;                                               // 0x000C(0x000C)(Edit, BlueprintVisible, ZeroConstructor, SaveGame, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	uint8                                         IsValid;                                           // 0x0018(0x0001)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	uint8                                         bIsValid;                                          // 0x0018(0x0001)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 	uint8                                         Pad_19[0x3];                                       // 0x0019(0x0003)(Fixing Struct Size After Last Property [ Dumper-7 ])
+
+public:
+	constexpr FBox(const FVector& Min, const FVector& Max)
+		: Min(Min), Max(Max), bIsValid(true)
+	{
+	}
+	constexpr FBox(FVector::UnderlayingType MinX = 0, FVector::UnderlayingType MinY = 0, FVector::UnderlayingType MinZ = 0,
+		FVector::UnderlayingType MaxX = 0, FVector::UnderlayingType MaxY = 0, FVector::UnderlayingType MaxZ = 0)
+		: FBox(FVector(MinX, MinY, MinZ), FVector(MaxX, MaxY, MaxZ))
+	{
+	}
+	constexpr FBox(const FBox& Other)
+		: FBox(Other.Min, Other.Max)
+	{
+		bIsValid = Other.bIsValid;
+	}
 };
 DUMPER7_ASSERTS_FBox;
 
@@ -975,6 +991,22 @@ public:
 	struct FVector2D                              Max;                                               // 0x0008(0x0008)(Edit, BlueprintVisible, ZeroConstructor, SaveGame, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 	uint8                                         bIsValid;                                          // 0x0010(0x0001)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 	uint8                                         Pad_11[0x3];                                       // 0x0011(0x0003)(Fixing Struct Size After Last Property [ Dumper-7 ])
+
+public:
+	constexpr FBox2D(const FVector2D& Min, const FVector2D& Max)
+		: Min(Min), Max(Max), bIsValid(true)
+	{
+	}
+	constexpr FBox2D(FVector2D::UnderlayingType MinX = 0, FVector2D::UnderlayingType MinY = 0,
+		FVector2D::UnderlayingType MaxX = 0, FVector2D::UnderlayingType MaxY = 0)
+		: FBox2D(FVector2D(MinX, MinY), FVector2D(MaxX, MaxY))
+	{
+	}
+	constexpr FBox2D(const FBox2D& Other)
+		: FBox2D(Other.Min, Other.Max)
+	{
+		bIsValid = Other.bIsValid;
+	}
 };
 DUMPER7_ASSERTS_FBox2D;
 

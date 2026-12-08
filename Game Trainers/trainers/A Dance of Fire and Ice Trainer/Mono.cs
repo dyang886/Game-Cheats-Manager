@@ -1,78 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using UnityEngine;
 
-public class MainThreadDispatcher : MonoBehaviour
+public static partial class GCMInjection
 {
-    private static MainThreadDispatcher instance;
-    private readonly Queue<Action> actionQueue = new Queue<Action>();
-
-    private void Awake()
-    {
-        if (instance != null)
-        {
-            Destroy(this);
-            return;
-        }
-
-        instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    private void Update()
-    {
-        while (true)
-        {
-            Action action;
-            lock (actionQueue)
-            {
-                if (actionQueue.Count == 0)
-                    break;
-
-                action = actionQueue.Dequeue();
-            }
-
-            try
-            {
-                action.Invoke();
-            }
-            catch (Exception ex)
-            {
-                GCMInjection.LogException("Queued action failed", ex);
-            }
-        }
-
-        GCMInjection.Tick();
-    }
-
-    public static void Enqueue(Action action)
-    {
-        if (instance == null)
-            return;
-
-        lock (instance.actionQueue)
-        {
-            instance.actionQueue.Enqueue(action);
-        }
-    }
-}
-
-public static class GCMInjection
-{
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendData(string message);
-
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendResponse(string message);
-
-    /// <summary>
-    /// Reply for an apply action that succeeded. Anything else the trainer receives is a message to
-    /// show the user, run through its own translation table - so the strings below are the keys.
-    /// </summary>
-    private const string ResponseOk = "OK";
-
     private const float SpikeImmunitySeconds = 1f;
 
     private static bool godModeEnabled;
@@ -90,65 +22,36 @@ public static class GCMInjection
     private static bool autoPlayOriginalKeyLimiter;
     private static int autoPlayOriginalMaxKeys;
 
-    private static void Log(string message)
+    static partial void Tick()
     {
-        SendData("[GCMInjection] " + message);
-    }
+        ApplyAutoPlay();
 
-    public static void LogException(string context, Exception ex)
-    {
-        Log(context + ": " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
-    }
+        if (godModeEnabled)
+            ApplyGodMode();
 
-    public static void Initialize()
-    {
-        if (GameObject.Find("GCM MainThreadDispatcher") != null)
-        {
-            Log("A Dance of Fire and Ice injection already initialized.");
-            return;
-        }
-
-        GameObject go = new GameObject("GCM MainThreadDispatcher");
-        go.AddComponent<MainThreadDispatcher>();
-        Log("Initialized A Dance of Fire and Ice injection.");
-    }
-
-    public static void Tick()
-    {
-        try
-        {
-            ApplyAutoPlay();
-
-            if (godModeEnabled)
-                ApplyGodMode();
-
-            if (gameSpeedEnabled)
-                ApplyGameSpeedMultiplier();
-        }
-        catch (Exception ex)
-        {
-            Log("Tick failed: " + ex.Message);
-        }
+        if (gameSpeedEnabled)
+            ApplyGameSpeedMultiplier();
     }
 
     // ============================================================
     // Trainer entry points
     // ============================================================
 
-    public static void ToggleAutoPlay(bool enabled)
+    public static string ToggleAutoPlay(bool enabled)
     {
-        RunOnMainThread(delegate
+        return RunCheat(delegate
         {
             autoPlayEnabled = enabled;
             ApplyAutoPlay();
 
             Log("Auto Play " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void ToggleGodMode(bool enabled)
+    public static string ToggleGodMode(bool enabled)
     {
-        RunOnMainThread(delegate
+        return RunCheat(delegate
         {
             godModeEnabled = enabled;
 
@@ -163,12 +66,13 @@ public static class GCMInjection
             }
 
             Log("God Mode " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetGameSpeedMultiplier(bool enabled, float value)
+    public static string SetGameSpeedMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(delegate
+        return RunCheat(delegate
         {
             gameSpeedEnabled = enabled;
             gameSpeed = NormalizeMultiplier(value);
@@ -184,19 +88,20 @@ public static class GCMInjection
             }
 
             Log("Game Speed Multiplier " + (enabled ? "set to " + gameSpeed + " (applies when the level starts)" : "disabled") + ".");
+            return null;
         });
     }
 
     /// <summary>Clears the level at 100% completion, leaving the accuracy the player actually earned.</summary>
-    public static void FinishLevel()
+    public static string FinishLevel()
     {
-        RunOnMainThread(delegate { CompleteCurrentLevel(purePerfect: false); });
+        return RunCheat(delegate { return CompleteCurrentLevel(purePerfect: false); });
     }
 
     /// <summary>Clears the level at 100% completion and rewrites the run as a pure perfect clear.</summary>
-    public static void FinishLevelPerfectly()
+    public static string FinishLevelPerfectly()
     {
-        RunOnMainThread(delegate { CompleteCurrentLevel(purePerfect: true); });
+        return RunCheat(delegate { return CompleteCurrentLevel(purePerfect: true); });
     }
 
     // ============================================================
@@ -295,9 +200,13 @@ public static class GCMInjection
 
         controller.noFail = true;
 
-        // scrPlayer.Die skips the whole noFail branch when it is called with hitbox: true, so spikes
-        // and kill tiles still kill. Every one of those call sites bails out while the planet has
-        // i-frames left, which is a plain countdown field we can keep topped up.
+        // scrPlayer.Die skips the whole noFail branch when it is called with hitbox: true, so
+        // hitbox deaths need their own cover. Laser beams (LaserSpawner) check
+        // freeroamInvulnerability, which the game's own No Fail sets in scrController.Awake.
+        // Spikes check the planet's i-frames, a plain countdown field we keep topped up. The kill
+        // floors in the Divine Intervention level check neither, so they still kill.
+        controller.freeroamInvulnerability = true;
+
         foreach (scrPlayer player in ADOBase.playerManager)
         {
             if (player == null || player.planetarySystem == null || player.planetarySystem.planetList == null)
@@ -330,7 +239,12 @@ public static class GCMInjection
 
         scrController controller = ADOBase.controller;
         if (controller != null)
+        {
             controller.noFail = GCS.useNoFail;
+
+            // The game's own pair of sources for it: its No Fail, and the player's setting.
+            controller.freeroamInvulnerability = controller.noFail || Persistence.freeroamInvulnerability;
+        }
 
         // Leftover i-frames run themselves out within a second.
     }
@@ -368,23 +282,18 @@ public static class GCMInjection
 
     /// <summary>
     /// Ends the level on the end portal. Shared by both finish actions; purePerfect additionally
-    /// rewrites the run as a flawless clear and asserts the stats that go with it.
+    /// rewrites the run as a flawless clear and asserts the stats that go with it. Null when the
+    /// level was finished, otherwise the reason it was not.
     /// </summary>
-    private static void CompleteCurrentLevel(bool purePerfect)
+    private static string CompleteCurrentLevel(bool purePerfect)
     {
         scrController controller = ADOBase.controller;
         if (controller == null || !controller.gameworld)
-        {
-            Fail("Please activate this inside a level.");
-            return;
-        }
+            return "Please start a level first.";
 
         if (controller.currentState == States.Won || controller.currentState == States.Fail ||
             controller.currentState == States.Fail2)
-        {
-            Fail("The current level is already over.");
-            return;
-        }
+            return "The level has already ended.";
 
         CancelPressToStartWait(controller);
         TeleportToEndPortal(controller);
@@ -411,7 +320,7 @@ public static class GCMInjection
         }
 
         Log(purePerfect ? "Finished the current level as a pure perfect run." : "Finished the current level.");
-        Succeed();
+        return null;
     }
 
     /// <summary>
@@ -419,6 +328,10 @@ public static class GCMInjection
     /// percentComplete is derived from currentSeqID inside CalculatePercentAcc, and
     /// EndscreenLanterns only lights the completion lantern at percentComplete >= 1. The level is
     /// over right after this, and scrController.Awake resets currentSeqID on the next load.
+    ///
+    /// The skipped tiles cost nothing: OnLandOnPortal calls RegisterDeadTiles(currentSeqID) only for
+    /// a player who is not alive, and that counts the tiles from currentSeqID to the end, which on
+    /// the final tile is that tile at most.
     /// </summary>
     private static void MarkRunAsComplete(scrController controller)
     {
@@ -427,15 +340,8 @@ public static class GCMInjection
 
         foreach (scrMarginTracker tracker in scrMistakesManager.marginTrackers)
         {
-            if (tracker == null)
-                continue;
-
-            // OnLandOnPortal calls RegisterDeadTiles(currentSeqID) for any player that is not alive,
-            // which would count every tile the teleport skipped as dead. Parking the marker on the
-            // final tile makes that a no-op.
-            tracker.deadTilesStartFloor = controller.currentSeqID;
-
-            tracker.CalculatePercentAcc();
+            if (tracker != null)
+                tracker.CalculatePercentAcc();
         }
     }
 
@@ -467,15 +373,20 @@ public static class GCMInjection
     }
 
     /// <summary>
-    /// Rewrites the accuracy trackers so the run reads as a full pure perfect clear: every logged
-    /// hit becomes HitMargin.Perfect, the list is padded out to the level's hittable tile count so
-    /// the stored accuracy matches a real full run, and death / checkpoint bookkeeping is cleared.
-    /// scrMarginTracker.IsAllPurePerfect checks exactly these, and DetailedResults prints the
-    /// accuracy in gold when it passes.
+    /// Rewrites the accuracy trackers so the run reads as a full pure perfect clear.
+    ///
+    /// The game scores a run hit by hit: one entry per tile the player hits (lm.PlayerHitFloors),
+    /// XPerfect being the best; Auto, Midspin and Multipress entries for tiles the game judges
+    /// itself; misses (TooEarly, FailMiss) as extra entries; skipped or dead tiles as FailedFloor.
+    /// So the entries are rebuilt as one XPerfect per player tile, keeping the game's own Auto,
+    /// Midspin and Multipress entries (perfect already), and the counters CalculatePercentAcc and
+    /// the X-score read are set to match. scrMarginTracker.IsAllPurePerfect then passes (no
+    /// FailedFloor, every entry perfect, not started from a checkpoint), and percentXAcc and xScore
+    /// come out at their maximum.
     /// </summary>
     private static void MarkRunAsPurePerfect(scrController controller)
     {
-        int hittableTiles = CountHittableTiles();
+        int playerTiles = CountPlayerHitTiles();
 
         MarkRunAsComplete(controller);
 
@@ -484,20 +395,30 @@ public static class GCMInjection
             if (tracker == null || tracker.hitMargins == null)
                 continue;
 
-            for (int i = 0; i < tracker.hitMargins.Count; i++)
-                tracker.hitMargins[i] = HitMargin.Perfect;
+            List<HitMargin> hits = new List<HitMargin>();
+            foreach (HitMargin hit in tracker.hitMargins)
+            {
+                if (hit.IsPerfect() && !hit.IsPlayerHitMargin())
+                    hits.Add(hit);
+            }
 
-            while (tracker.hitMargins.Count < hittableTiles)
-                tracker.hitMargins.Add(HitMargin.Perfect);
+            for (int i = 0; i < playerTiles; i++)
+                hits.Add(HitMargin.XPerfect);
 
+            tracker.hitMargins = hits;
             Array.Clear(tracker.hitMarginsCount, 0, tracker.hitMarginsCount.Length);
-            tracker.hitMarginsCount[(int)HitMargin.Perfect] = tracker.hitMargins.Count;
+            foreach (HitMargin hit in hits)
+                tracker.hitMarginsCount[(int)hit]++;
 
+            tracker.playerHitMarginCount = playerTiles;
+            tracker.xScore = playerTiles * HitMargin.XPerfect.ToXScore();
+            tracker.lastAddedHitMargin = HitMargin.XPerfect;
+            tracker.lastCheckpointHitMargin = null;
             tracker.lastHitMarginsSize = 0;
-            tracker.deadTiles = 0;
-            tracker.deadTilesBeforeCheckpoint = 0;
+            tracker.lastXScore = 0;
+            tracker.lastPlayerHitMarginCount = 0;
+            tracker.startSeqID = 0;
             tracker.deaths = 0;
-            tracker.deathsBeforeCheckpoint = 0;
 
             tracker.CalculatePercentAcc();
         }
@@ -512,26 +433,19 @@ public static class GCMInjection
     }
 
     /// <summary>
-    /// Counts the tiles a real playthrough would register a hit on. scrMarginTracker treats
-    /// hitMargins.Count + deadTiles as the level's total countable tiles, and RegisterDeadTiles
-    /// fills deadTiles from the half-open range [startFloor, currentFloor) skipping auto and
-    /// midspin tiles - so a full clear ends with one hit per such tile, final tile excluded.
+    /// Counts the tiles a real playthrough registers a player hit on: lm.PlayerHitFloors (every
+    /// tile after the first that the game does not play itself and that is not a midspin), the
+    /// list scrMarginTracker scores against - maxXScore and maxPossibleXAcc both read its Count.
+    /// It is rebuilt first, as the game does when it sets a level up, so it matches the level.
     /// </summary>
-    private static int CountHittableTiles()
+    private static int CountPlayerHitTiles()
     {
         scrLevelMaker lm = ADOBase.lm;
         if (lm == null || lm.listFloors == null)
             return 0;
 
-        int count = 0;
-        for (int i = 0; i < lm.listFloors.Count - 1; i++)
-        {
-            scrFloor floor = lm.listFloors[i];
-            if (floor != null && !floor.auto && !floor.midSpin)
-                count++;
-        }
-
-        return count;
+        lm.UpdatePlayerHitFloors();
+        return lm.PlayerHitFloors.Count;
     }
 
     /// <summary>
@@ -665,6 +579,7 @@ public static class GCMInjection
             Persistence.SetCustomWorldAccuracy(hash, mistakesManager.percentAcc);
             Persistence.SetCustomWorldXAccuracy(hash, mistakesManager.percentXAcc);
             Persistence.SetCustomWorldIsHighestPossibleAcc(hash, isHighest: true);
+            Persistence.SetCustomWorldBestXScore(hash, FirstTrackerXScore());
         }
         else
         {
@@ -680,6 +595,7 @@ public static class GCMInjection
             Persistence.SetBestPercentAccuracy(world, mistakesManager.percentAcc, coop);
             Persistence.SetBestPercentXAccuracy(world, mistakesManager.percentXAcc, coop);
             Persistence.SetIsHighestPossibleAcc(world, isHighest: true, coop);
+            Persistence.SetBestXScore(world, FirstTrackerXScore(), coop);
         }
 
         // Persistence.Save() normally defers behind a 0.5s coroutine that the level transition can
@@ -711,25 +627,11 @@ public static class GCMInjection
     // Helpers
     // ============================================================
 
-    private static void RunOnMainThread(Action action)
+    /// <summary>The X-score Save and SaveCustom record: the first player's.</summary>
+    private static int FirstTrackerXScore()
     {
-        MainThreadDispatcher.Enqueue(action);
-    }
-
-    /// <summary>Tells the waiting trainer that the apply action went through.</summary>
-    private static void Succeed()
-    {
-        SendResponse(ResponseOk);
-    }
-
-    /// <summary>
-    /// Aborts an apply action and hands the trainer a message to show. The trainer looks the string
-    /// up in its own translation table, so it has to match a key in translations.json.
-    /// </summary>
-    private static void Fail(string message)
-    {
-        Log("[!] " + message);
-        SendResponse(message);
+        scrMarginTracker[] trackers = scrMistakesManager.marginTrackers;
+        return trackers != null && trackers.Length > 0 && trackers[0] != null ? trackers[0].xScore : 0;
     }
 
     private static float NormalizeMultiplier(float value)

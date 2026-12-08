@@ -54,10 +54,12 @@
 # (for cdp only) what the executable links:
 #
 #   none     TrainerBase only; no payload, nothing extra linked
-#   mono     Mono.cs -> Mono.dll, embedded with MonoBridge.dll (a build-order dep, never linked);
-#            Mono.dll is checked against the game after every build (cmake/VerifyPayload.cmake)
+#   mono     Mono.cs with common/include/MonoPayload.cs -> Mono.dll, embedded with MonoBridge.dll (a
+#            build-order dep, never linked); Mono.dll is checked against the game after every
+#            build (see the POST_BUILD steps)
 #   il2cpp   IL2CPP.cpp -> IL2CPP.dll against MinHook; adds il2cpp.cpp under IL2CPP_API
 #   ue       UE.cpp plus the game's Dumper-7 SDK -> UE.dll against MinHook
+#            (both include common/include/NativePayload.h)
 #   cdp      no payload - drives the game over the DevTools protocol; links winhttp, ole32, comdlg32
 #
 # The name is derived, not declared: the folder name is already the product name, the executable
@@ -78,9 +80,6 @@
 # " Trainer" - which is why the folder has to end in it. "index" is renumbered 1..n with no gaps.
 # Debug builds leave the registry alone. The step runs on every Release build, up to date or not,
 # so a DATE bump alone is enough to record.
-#
-# Trainers predating this function set GAME_NAME / TRAINER_NAME / TRAINER_ARCH themselves and build
-# through their own CMakeLists.txt; nothing here touches them.
 
 function(add_trainer)
     cmake_parse_arguments(ARG
@@ -171,7 +170,13 @@ function(add_trainer)
 
     # Font subset, cut down to the glyphs this trainer's text uses.
     set(FONT_OUTPUT "${STAGE_DIR}/NotoSansSC-Subset.ttf")
-    set(FONT_INPUTS "${TRAINER_DIR}/translations.json" ${ARG_TRANSLATION_EXTRA})
+    set(FONT_INPUTS "${TRAINER_DIR}/translations.json")
+    # Absolute, because the script runs in the build tree: DEPENDS resolves a relative path against
+    # the trainer's folder, but a COMMAND argument is passed as written.
+    foreach(extra IN LISTS ARG_TRANSLATION_EXTRA)
+        get_filename_component(extra "${extra}" ABSOLUTE BASE_DIR "${TRAINER_DIR}")
+        list(APPEND FONT_INPUTS "${extra}")
+    endforeach()
     add_custom_command(
         OUTPUT "${FONT_OUTPUT}"
         COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
@@ -200,6 +205,25 @@ function(add_trainer)
         set(MONO_DLL "${STAGE_DIR}/Mono.dll")
         set(MONO_TEMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/Mono")
 
+        # The game's own assemblies are inputs too: a game update must recompile the payload, or
+        # the build keeps embedding a Mono.dll compiled against the old game, and the check below
+        # fails on a payload whose source would compile and resolve fine. They are the HintPaths
+        # in Mono.csproj, with MSBuild's %27 turned back into the apostrophe it stands for. Only
+        # those that exist are listed - a missing input fails the build, and the game may not be
+        # installed here - so editing Mono.csproj reconfigures to pick up the new list.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TRAINER_DIR}/Mono.csproj")
+        file(READ "${TRAINER_DIR}/Mono.csproj" MONO_PROJECT)
+        string(REGEX MATCHALL "<HintPath>[^<]*</HintPath>" MONO_HINTS "${MONO_PROJECT}")
+        set(MONO_GAME_ASSEMBLIES)
+        foreach(hint IN LISTS MONO_HINTS)
+            string(REGEX REPLACE "^<HintPath>[ \t\r\n]*|[ \t\r\n]*</HintPath>$" "" hint "${hint}")
+            string(REPLACE "%27" "'" hint "${hint}")
+            get_filename_component(hint "${hint}" ABSOLUTE BASE_DIR "${TRAINER_DIR}")
+            if(EXISTS "${hint}")
+                list(APPEND MONO_GAME_ASSEMBLIES "${hint}")
+            endif()
+        endforeach()
+
         # BaseOutputPath is deliberately unset: it conflicts with -o and silently produces no
         # assembly. Mono.csproj also disables the SDK's default compile glob, so a stray obj/ left by
         # the IDE cannot be swept in (CS0579 duplicate assembly attributes).
@@ -209,6 +233,7 @@ function(add_trainer)
                     "-p:BaseIntermediateOutputPath=${MONO_TEMP_DIR}/obj/"
                     "-p:MSBuildProjectExtensionsPath=${MONO_TEMP_DIR}/obj/"
             DEPENDS "${TRAINER_DIR}/Mono.cs" "${TRAINER_DIR}/Mono.csproj"
+                    "${CMAKE_SOURCE_DIR}/common/include/MonoPayload.cs" ${MONO_GAME_ASSEMBLIES}
             COMMENT "Compiling Mono.cs for ${TRAINER_NAME}"
             VERBATIM
         )
@@ -339,10 +364,26 @@ function(add_trainer)
         OBJECT_DEPENDS "${RC_DEPENDS}"
     )
 
-    # First of the POST_BUILD steps, so a payload that no longer fits the game stops the trainer
-    # short of bin/ and the registry.
+    # The payload check, first of the POST_BUILD steps, so a payload that no longer fits the game
+    # stops the trainer short of bin/ and the registry. scripts/verify_payload.ps1 resolves every type
+    # and member Mono.dll references against the game's own Managed folder, which Mono.csproj names
+    # through its Assembly-CSharp HintPath.
+    #
+    # The compiler sees full .NET reference assemblies, while the game ships class libraries Unity
+    # stripped to what the game itself calls, so a payload that compiles can still call something
+    # missing in-game; only this check sees that. MSBuild runs post-build steps on every build, up to
+    # date or not. The check is skipped, not failed, when the game is not installed where the project
+    # says, or when Mono.Cecil cannot be downloaded on its first run.
     if(ARG_RUNTIME STREQUAL "mono")
-        verify_mono_payload(${GAME_NAME} "${MONO_DLL}" "${TRAINER_DIR}/Mono.csproj")
+        add_custom_command(TARGET ${GAME_NAME} POST_BUILD
+            COMMAND powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
+                -File "${CMAKE_SOURCE_DIR}/scripts/verify_payload.ps1"
+                -Payload "${MONO_DLL}"
+                -Project "${TRAINER_DIR}/Mono.csproj"
+                -CacheDir "${CMAKE_BINARY_DIR}/cache"
+            COMMENT "Checking ${TRAINER_NAME}'s Mono.dll against the game"
+            VERBATIM
+        )
     endif()
 
     add_custom_command(TARGET ${GAME_NAME} POST_BUILD

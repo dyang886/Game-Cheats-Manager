@@ -1,74 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using UnityEngine;
 
-public class MainThreadDispatcher : MonoBehaviour
+public static partial class GCMInjection
 {
-    private static MainThreadDispatcher instance;
-    private readonly Queue<Action> actionQueue = new Queue<Action>();
-
-    private void Awake()
-    {
-        if (instance != null)
-        {
-            Destroy(this);
-            return;
-        }
-
-        instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    private void Update()
-    {
-        while (true)
-        {
-            Action action;
-            lock (actionQueue)
-            {
-                if (actionQueue.Count == 0)
-                    break;
-
-                action = actionQueue.Dequeue();
-            }
-
-            try
-            {
-                action.Invoke();
-            }
-            catch (Exception ex)
-            {
-                GCMInjection.LogException("Queued action failed", ex);
-            }
-        }
-
-        GCMInjection.Tick();
-    }
-
-    private void LateUpdate()
-    {
-        GCMInjection.LateTick();
-    }
-
-    public static void Enqueue(Action action)
-    {
-        if (instance == null)
-            return;
-
-        lock (instance.actionQueue)
-        {
-            instance.actionQueue.Enqueue(action);
-        }
-    }
-}
-
-public static class GCMInjection
-{
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendData(string message);
-
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
     private const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly FieldInfo DestroyableHpCurrField =
@@ -109,6 +45,8 @@ public static class GCMInjection
         typeof(PlayerPowers).GetField("Increased", PrivateStatic);
     private static readonly FieldInfo PlayerControlClosestTargetField =
         typeof(PlayerControl).GetField("closestTarget", PrivateInstance);
+    private static readonly PropertyInfo PlayerControlIsShootingProperty =
+        typeof(PlayerControl).GetProperty("IsShooting", PrivateInstance);
     private static readonly FieldInfo PlayerPowersAlly1Field =
         typeof(PlayerPowers).GetField("ally1", PrivateInstance);
     private static readonly FieldInfo PlayerPowersAlly2Field =
@@ -137,6 +75,8 @@ public static class GCMInjection
 
     private static bool movementSpeedMultiplierEnabled;
     private static float movementSpeedMultiplier = 1f;
+    private static Movable hoverSpeedOwner;
+    private static float hoverSpeedOriginal;
 
     private static bool damageMultiplierEnabled;
     private static float damageMultiplier = 1f;
@@ -163,79 +103,43 @@ public static class GCMInjection
     private static bool noPowerCooldownEnabled;
     private static bool noPowerCooldownForceNotify;
 
-    private static void Log(string message)
+    static partial void Tick()
     {
-        SendData("[GCMInjection] " + message);
+        ApplyGodMode();
+
+        if (healthLockEnabled)
+            ApplyHealth(healthLockValue);
+
+        if (infiniteEnergyEnabled)
+            ApplyInfiniteEnergy();
+
+        if (movementSpeedMultiplierEnabled)
+            ApplyMovementSpeedMultiplier();
+
+        if (HasWeaponMultiplierEnabled())
+            ApplyWeaponMultipliers();
+
+        if (spiritPowerMultiplierEnabled)
+            ApplySpiritPowerMultiplier();
+
+        if (noPowerCooldownEnabled)
+            ApplyNoPowerCooldown();
     }
 
-    public static void LogException(string context, Exception ex)
+    static partial void LateTick()
     {
-        Log(context + ": " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
+        if (fireRangeMultiplierEnabled)
+            ApplyAutoFireRangeMultiplier();
+
+        // PlayerControl.MiniUpdate sets Water.CanOver from the Hover skill every Update; after it,
+        // the value holds through the next FixedUpdate, where SurfaceHandler decides on a fall.
+        if (floatOverVoidWaterEnabled)
+            ApplyFloatOverVoidWater();
     }
 
-    public static void Initialize()
+    public static string ToggleGodMode(bool enabled)
     {
-        if (GameObject.Find("GCM MainThreadDispatcher") != null)
-        {
-            Log("Minishoot' Adventures injection already initialized.");
-            return;
-        }
-
-        GameObject go = new GameObject("GCM MainThreadDispatcher");
-        go.AddComponent<MainThreadDispatcher>();
-        Log("Initialized Minishoot' Adventures injection.");
-    }
-
-    public static void Tick()
-    {
-        try
-        {
-            ApplyGodMode();
-
-            if (healthLockEnabled)
-                ApplyHealth(healthLockValue);
-
-            if (infiniteEnergyEnabled)
-                ApplyInfiniteEnergy();
-
-            if (movementSpeedMultiplierEnabled)
-                ApplyMovementSpeedMultiplier();
-
-            if (HasWeaponMultiplierEnabled())
-                ApplyWeaponMultipliers();
-
-            if (spiritPowerMultiplierEnabled)
-                ApplySpiritPowerMultiplier();
-
-            if (floatOverVoidWaterEnabled)
-                ApplyFloatOverVoidWater();
-
-            if (noPowerCooldownEnabled)
-                ApplyNoPowerCooldown();
-        }
-        catch (Exception ex)
-        {
-            Log("Tick failed: " + ex.Message);
-        }
-    }
-
-    public static void LateTick()
-    {
-        try
-        {
-            if (fireRangeMultiplierEnabled)
-                ApplyAutoFireRangeMultiplier();
-
-        }
-        catch (Exception ex)
-        {
-            Log("LateTick failed: " + ex.Message);
-        }
-    }
-
-    public static void ToggleGodMode(bool enabled)
-    {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             godModeEnabled = enabled;
 
@@ -245,12 +149,13 @@ public static class GCMInjection
                 RestoreGodModeOriginal();
 
             Log("God Mode " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetHealth(bool enabled, int value)
+    public static string SetHealth(bool enabled, int value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             healthLockEnabled = enabled;
             healthLockValue = NormalizeAmount(value);
@@ -259,12 +164,13 @@ public static class GCMInjection
                 ApplyHealth(healthLockValue);
 
             Log("Health lock " + (enabled ? "enabled at " + healthLockValue : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void ToggleInfiniteEnergy(bool enabled)
+    public static string ToggleInfiniteEnergy(bool enabled)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             infiniteEnergyEnabled = enabled;
 
@@ -272,12 +178,13 @@ public static class GCMInjection
                 ApplyInfiniteEnergy();
 
             Log("Infinite Energy " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetMovementSpeedMultiplier(bool enabled, float value)
+    public static string SetMovementSpeedMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             movementSpeedMultiplierEnabled = enabled;
             movementSpeedMultiplier = NormalizeMultiplier(value);
@@ -285,12 +192,13 @@ public static class GCMInjection
             ApplyMovementSpeedMultiplier();
 
             Log("Movement Speed Multiplier " + (enabled ? "enabled at " + movementSpeedMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetDamageMultiplier(bool enabled, float value)
+    public static string SetDamageMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             damageMultiplierEnabled = enabled;
             damageMultiplier = NormalizeMultiplier(value);
@@ -298,12 +206,13 @@ public static class GCMInjection
             ApplyWeaponMultipliers();
 
             Log("Damage Multiplier " + (enabled ? "enabled at " + damageMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetFireRateMultiplier(bool enabled, float value)
+    public static string SetFireRateMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             fireRateMultiplierEnabled = enabled;
             fireRateMultiplier = NormalizeMultiplier(value);
@@ -311,12 +220,13 @@ public static class GCMInjection
             ApplyWeaponMultipliers();
 
             Log("Fire Rate Multiplier " + (enabled ? "enabled at " + fireRateMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetBulletSpeedMultiplier(bool enabled, float value)
+    public static string SetBulletSpeedMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             bulletSpeedMultiplierEnabled = enabled;
             bulletSpeedMultiplier = NormalizeMultiplier(value);
@@ -324,12 +234,13 @@ public static class GCMInjection
             ApplyWeaponMultipliers();
 
             Log("Bullet Speed Multiplier " + (enabled ? "enabled at " + bulletSpeedMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetFireRangeMultiplier(bool enabled, float value)
+    public static string SetFireRangeMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             fireRangeMultiplierEnabled = enabled;
             fireRangeMultiplier = NormalizeMultiplier(value);
@@ -337,12 +248,13 @@ public static class GCMInjection
             ApplyWeaponMultipliers();
 
             Log("Fire Range Multiplier " + (enabled ? "enabled at " + fireRangeMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetSpiritPowerMultiplier(bool enabled, float value)
+    public static string SetSpiritPowerMultiplier(bool enabled, float value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             spiritPowerMultiplierEnabled = enabled;
             spiritPowerMultiplier = NormalizeMultiplier(value);
@@ -350,12 +262,13 @@ public static class GCMInjection
             ApplySpiritPowerMultiplier();
 
             Log("Spirit Power Multiplier " + (enabled ? "enabled at " + spiritPowerMultiplier : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void ToggleFloatOverVoidWater(bool enabled)
+    public static string ToggleFloatOverVoidWater(bool enabled)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             floatOverVoidWaterEnabled = enabled;
 
@@ -365,12 +278,13 @@ public static class GCMInjection
                 RestoreFloatOverVoidWater();
 
             Log("Float Over Void/Water " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void ToggleNoPowerCooldown(bool enabled)
+    public static string ToggleNoPowerCooldown(bool enabled)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             noPowerCooldownEnabled = enabled;
             noPowerCooldownForceNotify = enabled;
@@ -379,22 +293,24 @@ public static class GCMInjection
                 ApplyNoPowerCooldown();
 
             Log("No Power Cooldown " + (enabled ? "enabled" : "disabled") + ".");
+            return null;
         });
     }
 
-    public static void SetStatsPoints(int value)
+    public static string SetStatsPoints(int value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             value = NormalizeAmount(value);
             PlayerState.SetStatsPoint(value - PlayerState.StatsPoints);
             Log("Stats Points set to " + value + ".");
+            return null;
         });
     }
 
-    public static void SetSuperCrystals(int value)
+    public static string SetSuperCrystals(int value)
     {
-        RunOnMainThread(() =>
+        return RunCheat(() =>
         {
             value = NormalizeAmount(value);
             EnsureCurrencyState();
@@ -402,12 +318,8 @@ public static class GCMInjection
             int current = PlayerState.Currency[Currency.SuperCrystal];
             PlayerState.SetCurrency(Currency.SuperCrystal, value - current);
             Log("Super Crystals set to " + value + ".");
+            return null;
         });
-    }
-
-    private static void RunOnMainThread(Action action)
-    {
-        MainThreadDispatcher.Enqueue(action);
     }
 
     private static void ApplyGodMode()
@@ -489,8 +401,17 @@ public static class GCMInjection
         if (player.Movable.BaseMove != null)
             player.Movable.BaseMove.speedMax = moveSpeed;
 
+        // The hover speed is the ship's own and never changes at run time, so it is scaled from
+        // what it was and goes back to that.
         if (player.Movable.WaterMove != null)
-            player.Movable.WaterMove.speedMax = moveSpeed;
+        {
+            if (hoverSpeedOwner != player.Movable)
+            {
+                hoverSpeedOwner = player.Movable;
+                hoverSpeedOriginal = player.Movable.WaterMove.speedMax;
+            }
+            player.Movable.WaterMove.speedMax = hoverSpeedOriginal * multiplier;
+        }
 
         if (player.Movable.BoostMove != null)
             player.Movable.BoostMove.speedMax = boostSpeed;
@@ -529,10 +450,21 @@ public static class GCMInjection
             PlayerData.BurstRange * fireRangeMul);
     }
 
+    // PlayerControl.MiniUpdate picks the target with PlayerHelper.GetRelevantTarget: with auto fire
+    // always, with aim assist only while shooting and within the aim angle, otherwise never. This
+    // repeats that search, after it, with the range scaled.
     private static void ApplyAutoFireRangeMultiplier()
     {
         PlayerControl control = Player.Control;
-        if (control == null || PlayerControlClosestTargetField == null)
+        if (control == null || PlayerControlClosestTargetField == null || PlayerState.Crystalized)
+            return;
+
+        bool checkAngle;
+        if (UserSettingsData.ShootAutoFire)
+            checkAngle = false;
+        else if (UserSettingsData.ShootAimAssist && IsShooting(control))
+            checkAngle = true;
+        else
             return;
 
         float range = PlayerStats.FireRange * 1.5f * fireRangeMultiplier;
@@ -541,11 +473,17 @@ public static class GCMInjection
             12288,
             range,
             true,
-            Vector2.zero,
-            0f,
+            checkAngle ? control.AimInput : Vector2.zero,
+            checkAngle ? PlayerData.AimAssistMaxAngle : 0f,
             new[] { "Enemy", "Boss", "CrystalEmptyBoss" });
 
         PlayerControlClosestTargetField.SetValue(control, target);
+    }
+
+    private static bool IsShooting(PlayerControl control)
+    {
+        return PlayerControlIsShootingProperty != null &&
+               (bool)PlayerControlIsShootingProperty.GetValue(control, null);
     }
 
     private static void ApplyBulletData(BulletData data, float speed, float range)

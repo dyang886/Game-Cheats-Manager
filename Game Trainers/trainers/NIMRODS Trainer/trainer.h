@@ -153,19 +153,10 @@ private:
         float f = 0.0f;
     };
 
-    /// Every export answers "OK" or the reason it refused, which is passed on as it is.
-    bool invokeCheat(const char *name, CheatArgs args, std::string &message)
+    /// Lets the cheats above pass CheatArgs as a braced list; the base sends it and passes the
+    /// payload's answer on.
+    bool invokeCheat(const char *name, const CheatArgs &args, std::string &message)
     {
-        message.clear();
-
-        if (!initializeDllInjection())
-            return false;
-
-        const std::string response = invokeMethodReturn(name, args);
-        if (response == "OK")
-            return true;
-
-        message = response;
-        return false;
+        return Il2CppBase::invokeCheat(name, args, message);
     }
 };

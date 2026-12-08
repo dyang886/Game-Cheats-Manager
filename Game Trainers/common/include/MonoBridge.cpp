@@ -1,7 +1,25 @@
+// MonoBridge.cpp
+// The native half of a Mono trainer, loaded into the game by MonoBase.h. It loads the trainer's C#
+// payload (Mono.dll) into the game's root domain and calls its static methods, each on a thread the
+// trainer starts. What a method returns is the call's answer (see PayloadChannel.h).
+//
+// The payload reaches the rest of the channel through the exports below, which MonoPayload.cs
+// declares with [DllImport("MonoBridge.dll")]:
+//
+//   WriteLog(text)              a line for the trainer's console
+//   WriteFailure(origin, text)  something answered OK went wrong later
+//   CallOrigin()                the origin of the call running on this thread; 0 on any other
+//
+// LoadAssemblyThread and InvokeMethodThread return 0 when the call was made, InvokeMethodThread with
+// the method's answer in the block's reply. Otherwise they return 1 with the reason in reply instead -
+// "Failed to find class" or a managed exception, say - so a call that never reached the payload
+// still says why.
 #include <Windows.h>
 #include <cstring>
 #include <string>
 #include <vector>
+
+#include "PayloadChannel.h"
 
 using MonoDomain = void;
 using MonoAssembly = void;
@@ -11,6 +29,8 @@ using MonoMethod = void;
 using MonoObject = void;
 using MonoString = void;
 using MonoThread = void;
+
+// The blocks below mirror MonoBase.h, which writes them into the game.
 
 struct ParamValue
 {
@@ -29,30 +49,20 @@ struct ParamValue
     };
 };
 
-struct FunctionPointers
-{
-    LPVOID LoadAssemblyThread;
-    LPVOID InvokeMethodThread;
-};
-
 struct LoadAssemblyParams
 {
-    const char *path;
+    PayloadChannel::Call call;
+    const char *path; // UTF-8
 };
 
 struct InvokeMethodParams
 {
+    PayloadChannel::Call call;
     const char *namespaceName;
     const char *className;
     const char *methodName;
     int paramCount;
     ParamValue *paramValues;
-};
-
-struct SharedMemoryHeader
-{
-    volatile size_t head;
-    volatile size_t tail;
 };
 
 struct MonoApi
@@ -66,23 +76,15 @@ struct MonoApi
     MonoObject *(*runtimeInvoke)(MonoMethod *, void *, void **, MonoObject **);
     MonoString *(*stringNew)(MonoDomain *, const char *);
     MonoClass *(*objectGetClass)(MonoObject *);
+    MonoClass *(*stringClass)();
     char *(*stringToUtf8)(MonoString *);
     void (*monoFree)(void *);
 };
 
-static constexpr size_t kSharedBufferSize = 1024 * 1024;
-
 static MonoDomain *g_domain = nullptr;
 static MonoAssembly *g_loadedAssembly = nullptr;
-static HANDLE g_loggingMapFile = nullptr;
-static LPVOID g_loggingBuffer = nullptr;
-static HANDLE g_responseMapFile = nullptr;
-static LPVOID g_responseBuffer = nullptr;
-
-static HMODULE GetMonoModule()
-{
-    return GetModuleHandleA("mono-2.0-bdwgc.dll");
-}
+static PayloadChannel::EventWriter g_events;
+static thread_local uint64_t t_origin = 0;
 
 template <typename T>
 static T GetMonoProc(HMODULE module, const char *name)
@@ -92,7 +94,7 @@ static T GetMonoProc(HMODULE module, const char *name)
 
 static bool ResolveMonoApi(MonoApi &api)
 {
-    HMODULE monoModule = GetMonoModule();
+    HMODULE monoModule = GetModuleHandleA("mono-2.0-bdwgc.dll");
     if (!monoModule)
         return false;
 
@@ -105,259 +107,151 @@ static bool ResolveMonoApi(MonoApi &api)
     api.runtimeInvoke = GetMonoProc<MonoObject *(*)(MonoMethod *, void *, void **, MonoObject **)>(monoModule, "mono_runtime_invoke");
     api.stringNew = GetMonoProc<MonoString *(*)(MonoDomain *, const char *)>(monoModule, "mono_string_new");
     api.objectGetClass = GetMonoProc<MonoClass *(*)(MonoObject *)>(monoModule, "mono_object_get_class");
+    api.stringClass = GetMonoProc<MonoClass *(*)()>(monoModule, "mono_get_string_class");
     api.stringToUtf8 = GetMonoProc<char *(*)(MonoString *)>(monoModule, "mono_string_to_utf8");
     api.monoFree = GetMonoProc<void (*)(void *)>(monoModule, "mono_free");
 
-    return api.getRootDomain && api.threadAttach && api.assemblyOpen && api.getImage &&
-           api.classFromName && api.getMethod && api.runtimeInvoke && api.stringNew;
+    return api.getRootDomain && api.threadAttach && api.assemblyOpen && api.getImage && api.classFromName &&
+           api.getMethod && api.runtimeInvoke && api.stringNew && api.objectGetClass && api.stringClass &&
+           api.stringToUtf8 && api.monoFree;
 }
 
-static LPVOID OpenSharedBuffer(HANDLE &mapping, const std::string &name)
+/// C# hands strings over as UTF-16 (CharSet.Unicode), so text in any language survives; the channel
+/// carries UTF-8.
+static std::string Utf8(const wchar_t *text)
 {
-    if (mapping)
-        return MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, 0);
-
-    mapping = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
-    if (!mapping)
-        return nullptr;
-
-    LPVOID buffer = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, 0);
-    if (!buffer)
-    {
-        CloseHandle(mapping);
-        mapping = nullptr;
-    }
-    return buffer;
+    if (!text || !*text)
+        return "";
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+    std::string utf8(size > 0 ? size - 1 : 0, '\0');
+    if (size > 1)
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8.data(), size, nullptr, nullptr);
+    return utf8;
 }
 
-extern "C" __declspec(dllexport) void SendData(const char *message)
+// WINAPI, since that is what a [DllImport] calls by default - which on x86 is not the C default.
+
+extern "C" __declspec(dllexport) void WINAPI WriteLog(const wchar_t *text)
 {
-    if (!message)
-        return;
-
-    if (!g_loggingBuffer)
-    {
-        std::string name = "TrainerLoggingSharedMemory_" + std::to_string(GetCurrentProcessId());
-        g_loggingBuffer = OpenSharedBuffer(g_loggingMapFile, name);
-        if (!g_loggingBuffer)
-            return;
-    }
-
-    const size_t length = std::strlen(message);
-    if (length == 0 || length + sizeof(size_t) > kSharedBufferSize)
-        return;
-
-    auto *header = static_cast<SharedMemoryHeader *>(g_loggingBuffer);
-    char *bufferStart = static_cast<char *>(g_loggingBuffer) + sizeof(SharedMemoryHeader);
-    const size_t capacity = kSharedBufferSize - sizeof(SharedMemoryHeader);
-    const size_t itemSize = sizeof(size_t) + length;
-    if (itemSize > capacity)
-        return;
-
-    if (header->head + itemSize > capacity)
-    {
-        if (header->head + sizeof(size_t) <= capacity)
-            *reinterpret_cast<size_t *>(bufferStart + header->head) = 0;
-        header->head = 0;
-    }
-
-    size_t nextHead = header->head + itemSize;
-    if (nextHead >= capacity)
-        nextHead = 0;
-
-    if ((header->head < header->tail && nextHead >= header->tail) || nextHead == header->tail)
-        return;
-
-    *reinterpret_cast<size_t *>(bufferStart + header->head) = length;
-    std::memcpy(bufferStart + header->head + sizeof(size_t), message, length);
-    header->head = nextHead;
+    g_events.write(PayloadChannel::Log, 0, Utf8(text));
 }
 
-static void Log(const char *message)
+extern "C" __declspec(dllexport) void WINAPI WriteFailure(uint64_t origin, const wchar_t *text)
 {
-    if (!message)
-        return;
-
-    std::string formatted = "[MonoBridge] ";
-    formatted += message;
-    SendData(formatted.c_str());
+    g_events.write(PayloadChannel::Failure, origin, Utf8(text));
 }
 
-extern "C" __declspec(dllexport) void SendResponse(const char *message)
+extern "C" __declspec(dllexport) uint64_t WINAPI CallOrigin()
 {
-    if (!message)
-    {
-        Log("[!] Null response message");
-        return;
-    }
-
-    if (!g_responseBuffer)
-    {
-        std::string name = "TrainerResponseSharedMemory_" + std::to_string(GetCurrentProcessId());
-        g_responseBuffer = OpenSharedBuffer(g_responseMapFile, name);
-        if (!g_responseBuffer)
-        {
-            Log("[!] Could not open response shared memory");
-            return;
-        }
-    }
-
-    const size_t length = std::strlen(message);
-    if (length + sizeof(size_t) > kSharedBufferSize)
-    {
-        Log("[!] Response too large for buffer");
-        return;
-    }
-
-    *reinterpret_cast<size_t *>(g_responseBuffer) = length;
-    std::memcpy(static_cast<char *>(g_responseBuffer) + sizeof(size_t), message, length);
-
-    std::string eventName = "TrainerResponseEvent_" + std::to_string(GetCurrentProcessId());
-    HANDLE event = OpenEventA(EVENT_MODIFY_STATE, FALSE, eventName.c_str());
-    if (!event)
-    {
-        Log("[!] Could not open response event");
-        return;
-    }
-
-    SetEvent(event);
-    CloseHandle(event);
+    return t_origin;
 }
 
-static bool InitializeMono()
+static void Log(const std::string &message)
 {
-    if (g_domain)
-        return true;
+    g_events.write(PayloadChannel::Log, 0, "[MonoBridge] " + message);
+}
 
-    MonoApi api{};
+/// Logs the reason, leaves it in the call's reply for the trainer, and returns 1.
+static DWORD Fail(PayloadChannel::Call &call, const std::string &reason)
+{
+    Log("[!] " + reason);
+    PayloadChannel::SetReply(call, reason.c_str(), reason.size());
+    return 1;
+}
+
+/// The root domain, with the calling thread attached to it; nullptr with the reason in error.
+static MonoDomain *AttachToMono(MonoApi &api, std::string &error)
+{
     if (!ResolveMonoApi(api))
     {
-        Log("[!] Failed to resolve Mono API");
-        return false;
+        error = "The game has no Mono runtime the bridge can use (mono-2.0-bdwgc.dll).";
+        return nullptr;
     }
 
-    g_domain = api.getRootDomain();
+    if (!g_domain)
+        g_domain = api.getRootDomain();
     if (!g_domain)
     {
-        Log("[!] Failed to get Mono root domain");
-        return false;
+        error = "Mono has no root domain yet.";
+        return nullptr;
     }
 
     api.threadAttach(g_domain);
-    return true;
+    return g_domain;
 }
 
-static bool LoadAssembly(const char *path)
+/// A managed string as UTF-8.
+static std::string ToUtf8(MonoString *text, const MonoApi &api)
 {
-    if (!path || !InitializeMono())
-        return false;
+    char *utf8 = api.stringToUtf8(text);
+    if (!utf8)
+        return "";
+    std::string copy = utf8;
+    api.monoFree(utf8);
+    return copy;
+}
 
-    MonoApi api{};
-    if (!ResolveMonoApi(api))
-    {
-        Log("[!] Failed to resolve Mono API");
-        return false;
-    }
-
-    g_loadedAssembly = api.assemblyOpen(path, nullptr);
-    if (!g_loadedAssembly)
-    {
-        Log("[!] Failed to load assembly");
-        return false;
-    }
-
-    return true;
+/// The exception's ToString(), or what can be said without it.
+static std::string DescribeException(MonoObject *exc, const MonoApi &api)
+{
+    MonoClass *excClass = api.objectGetClass(exc);
+    MonoMethod *toString = excClass ? api.getMethod(excClass, "ToString", 0) : nullptr;
+    MonoObject *nestedExc = nullptr;
+    MonoObject *text = toString ? api.runtimeInvoke(toString, exc, nullptr, &nestedExc) : nullptr;
+    const std::string description = text && !nestedExc ? ToUtf8(text, api) : "";
+    return description.empty() ? "The method threw an exception, and it could not be described." : description;
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI LoadAssemblyThread(LPVOID lpParam)
 {
     auto *params = static_cast<LoadAssemblyParams *>(lpParam);
-    return LoadAssembly(params ? params->path : nullptr) ? 0 : 1;
-}
+    if (!params || !params->path)
+        return 1;
 
-static void LogManagedException(MonoObject *exc, const MonoApi &api)
-{
-    if (!exc || !api.objectGetClass || !api.getMethod || !api.runtimeInvoke || !api.stringToUtf8)
-    {
-        Log("[!] Exception during method invocation");
-        return;
-    }
+    MonoApi api{};
+    std::string error;
+    if (!AttachToMono(api, error))
+        return Fail(params->call, error);
 
-    MonoClass *excClass = api.objectGetClass(exc);
-    MonoMethod *toString = excClass ? api.getMethod(excClass, "ToString", 0) : nullptr;
-    if (!toString)
-    {
-        Log("[!] Exception during method invocation; failed to resolve exception ToString()");
-        return;
-    }
+    g_loadedAssembly = api.assemblyOpen(params->path, nullptr);
+    if (!g_loadedAssembly)
+        return Fail(params->call, std::string("Mono could not load ") + params->path);
 
-    MonoObject *nestedExc = nullptr;
-    MonoObject *strObj = api.runtimeInvoke(toString, exc, nullptr, &nestedExc);
-    if (!strObj || nestedExc)
-    {
-        Log("[!] Exception during method invocation; exception ToString() failed");
-        return;
-    }
-
-    char *utf8 = api.stringToUtf8(reinterpret_cast<MonoString *>(strObj));
-    if (!utf8)
-    {
-        Log("[!] Exception during method invocation; exception string conversion failed");
-        return;
-    }
-
-    std::string message = "[!] Exception during method invocation: ";
-    message += utf8;
-    Log(message.c_str());
-
-    if (api.monoFree)
-        api.monoFree(utf8);
+    return 0;
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
 {
     auto *params = static_cast<InvokeMethodParams *>(lpParam);
-    if (!params || !InitializeMono())
+    if (!params)
         return 1;
+    PayloadChannel::Call &call = params->call;
 
     MonoApi api{};
-    if (!ResolveMonoApi(api))
-    {
-        Log("[!] Failed to resolve Mono API");
-        return 1;
-    }
-
-    api.threadAttach(g_domain);
+    std::string error;
+    if (!AttachToMono(api, error))
+        return Fail(call, error);
 
     if (!g_loadedAssembly)
-    {
-        Log("[!] No assembly loaded");
-        return 1;
-    }
+        return Fail(call, "The payload is not loaded.");
 
     MonoImage *image = api.getImage(g_loadedAssembly);
     if (!image)
-    {
-        Log("[!] Failed to get assembly image");
-        return 1;
-    }
+        return Fail(call, "The payload has no image.");
 
+    // A payload class that will not load is nearly always a reference the game does not have, such
+    // as netstandard.dll; scripts/verify_payload.ps1 lists them.
     MonoClass *klass = api.classFromName(image, params->namespaceName, params->className);
     if (!klass)
-    {
-        Log("[!] Failed to find class");
-        return 1;
-    }
+        return Fail(call, std::string("Failed to find class ") + params->className +
+                              " in the payload - it references something the game does not have.");
 
     MonoMethod *method = api.getMethod(klass, params->methodName, params->paramCount);
     if (!method)
-    {
-        Log("[!] Failed to find method");
-        return 1;
-    }
+        return Fail(call, std::string("Failed to find method ") + params->className + "." + params->methodName +
+                              " taking " + std::to_string(params->paramCount) + " arguments.");
 
     std::vector<void *> args(params->paramCount);
-    std::vector<MonoString *> stringParams;
     for (int i = 0; i < params->paramCount; ++i)
     {
         ParamValue &pv = params->paramValues[i];
@@ -370,61 +264,27 @@ extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
             args[i] = &pv.f;
             break;
         case ParamValue::STRING:
-        {
-            MonoString *monoString = api.stringNew(g_domain, pv.s);
-            if (!monoString)
-            {
-                Log("[!] Failed to create MonoString");
-                return 1;
-            }
-            stringParams.push_back(monoString);
-            args[i] = monoString;
+            args[i] = api.stringNew(g_domain, pv.s);
+            if (!args[i])
+                return Fail(call, "Mono could not create a string argument.");
             break;
-        }
         default:
-            Log("[!] Unsupported parameter type");
-            return 1;
+            return Fail(call, "Unsupported argument type.");
         }
     }
 
+    // The method reads its origin through CallOrigin() on this same thread.
+    t_origin = call.origin;
     MonoObject *exc = nullptr;
-    api.runtimeInvoke(method, nullptr, args.empty() ? nullptr : args.data(), &exc);
+    MonoObject *result = api.runtimeInvoke(method, nullptr, args.empty() ? nullptr : args.data(), &exc);
+    t_origin = 0;
+
     if (exc)
-    {
-        LogManagedException(exc, api);
-        return 1;
-    }
+        return Fail(call, DescribeException(exc, api));
+    if (result && api.objectGetClass(result) != api.stringClass())
+        return Fail(call, std::string(params->className) + "." + params->methodName + " does not return a string.");
 
+    const std::string answer = result ? ToUtf8(result, api) : "";
+    PayloadChannel::SetReply(call, answer.c_str(), answer.size());
     return 0;
-}
-
-extern "C" __declspec(dllexport) DWORD WINAPI GetFunctionPointersThread(LPVOID lpParam)
-{
-    auto *ptrs = static_cast<FunctionPointers *>(lpParam);
-    if (!ptrs)
-        return 1;
-
-    ptrs->LoadAssemblyThread = LoadAssemblyThread;
-    ptrs->InvokeMethodThread = InvokeMethodThread;
-    return 0;
-}
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID reserved)
-{
-    UNREFERENCED_PARAMETER(hModule);
-    UNREFERENCED_PARAMETER(reserved);
-
-    if (reason == DLL_PROCESS_DETACH)
-    {
-        if (g_loggingBuffer)
-            UnmapViewOfFile(g_loggingBuffer);
-        if (g_loggingMapFile)
-            CloseHandle(g_loggingMapFile);
-        if (g_responseBuffer)
-            UnmapViewOfFile(g_responseBuffer);
-        if (g_responseMapFile)
-            CloseHandle(g_responseMapFile);
-    }
-
-    return TRUE;
 }

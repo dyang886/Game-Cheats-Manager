@@ -9,33 +9,24 @@ public:
     Trainer() : Il2CppBase(L"Big Walk.exe") {} // x64
     ~Trainer() override = default;
 
-    // Constants
-    static inline const wchar_t *moduleName = L"GameAssembly.dll";
-
-    bool toggleAlwaysDay(bool enable)
+    bool toggleAlwaysDay(bool enable, std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod<bool>("ToggleAlwaysDay", enable);
-
-        return false;
+        return invokeCheat("ToggleAlwaysDay", enable, message);
     }
 
-    bool toggleNoTripping(bool enable)
+    bool toggleNoTripping(bool enable, std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod<bool>("ToggleNoTripping", enable);
-
-        return false;
+        return invokeCheat("ToggleNoTripping", enable, message);
     }
 
-    bool setMovementSpeedMultiplier(bool enable, float value)
+    bool setMovementSpeedMultiplier(bool enable, float value, std::string &message)
     {
-        return invokeMultiplier("SetMovementSpeedMultiplier", enable, value);
+        return invokeCheat("SetMovementSpeedMultiplier", MultiplierArgs{enable, value}, message);
     }
 
-    bool setJumpHeightMultiplier(bool enable, float value)
+    bool setJumpHeightMultiplier(bool enable, float value, std::string &message)
     {
-        return invokeMultiplier("SetJumpHeightMultiplier", enable, value);
+        return invokeCheat("SetJumpHeightMultiplier", MultiplierArgs{enable, value}, message);
     }
 
 private:
@@ -45,15 +36,4 @@ private:
         bool enable;
         float multiplier;
     };
-
-    bool invokeMultiplier(const char *functionName, bool enable, float value)
-    {
-        if (initializeDllInjection())
-        {
-            MultiplierArgs args = {enable, value};
-            return invokeMethod<MultiplierArgs>(functionName, args);
-        }
-
-        return false;
-    }
 };

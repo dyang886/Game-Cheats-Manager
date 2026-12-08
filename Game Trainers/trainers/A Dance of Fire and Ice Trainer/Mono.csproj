@@ -4,7 +4,13 @@
     <OutputType>Library</OutputType>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Mono.cs" />
+    <!-- What every Mono payload shares: the dispatcher, RunCheat, the channel to the trainer. -->
+    <Compile Include="..\..\common\include\MonoPayload.cs" Link="MonoPayload.cs" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="UnityEngine">
       <HintPath>F:/SteamLibrary/steamapps/common/A Dance of Fire and Ice/A Dance of Fire and Ice_Data/Managed/UnityEngine.dll</HintPath>

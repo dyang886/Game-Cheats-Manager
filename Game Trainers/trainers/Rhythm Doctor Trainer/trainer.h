@@ -7,9 +7,7 @@ class Trainer : public MonoBase
 {
 public:
     Trainer() : MonoBase(L"Rhythm Doctor.exe") {} // x64
-    virtual ~Trainer() {}
-
-    static inline const wchar_t *moduleName = L"mono-2.0-bdwgc.dll";
+    ~Trainer() override = default;
 
     bool toggleInfiniteHealth(bool enable, std::string &message)
     {
@@ -42,14 +40,13 @@ public:
     }
 
     /// Feeds the rank lookup table: one row per line, '>'-separated. The ranks are fixed constants in
-    /// the game, so there is nothing to ask the game for.
-    std::string rankList()
+    /// the game, so there is nothing to ask the game for, and nothing to fail.
+    bool rankList(std::string &rows, std::string &)
     {
-        std::string rows;
         for (size_t i = 0; i < ranks().size(); ++i)
             rows += std::to_string(i + 1) + ">" + ranks()[i].second + "\n";
 
-        return rows;
+        return true;
     }
 
 private:
@@ -64,21 +61,5 @@ private:
             {11, "D+"}, {1, "D"}, {-11, "D-"},
             {10, "F+"}, {0, "F"}, {-10, "F-"}};
         return table;
-    }
-
-    /// Every cheat answers with "OK" or the reason it refused, which the caller passes on as-is.
-    bool invokeCheat(const std::string &methodName, const std::vector<Param> &params, std::string &message)
-    {
-        message.clear();
-
-        if (!initializeDllInjection())
-            return false;
-
-        const std::string response = invokeMethodReturn("", "GCMInjection", methodName, params);
-        if (response == "OK")
-            return true;
-
-        message = response;
-        return false;
     }
 };

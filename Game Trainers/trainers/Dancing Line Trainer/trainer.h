@@ -9,43 +9,28 @@ public:
     Trainer() : Il2CppBase(L"Dancing Line.exe") {} // x64
     ~Trainer() override = default;
 
-    bool setStars(int value)
+    bool setStars(int value, std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod<int>("SetStars", value);
-
-        return false;
+        return invokeCheat("SetStars", value, message);
     }
 
-    bool setNotes(int value)
+    bool setNotes(int value, std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod<int>("SetNotes", value);
-
-        return false;
+        return invokeCheat("SetNotes", value, message);
     }
 
-    bool finishLevelPerfectly()
+    bool finishLevelPerfectly(std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod("FinishLevelPerfectly");
-
-        return false;
+        return invokeCheat("FinishLevelPerfectly", message);
     }
 
-    bool unlockAllSkinsAndDecorations()
+    bool unlockAllSkinsAndDecorations(std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod("UnlockAllSkinsAndDecorations");
-
-        return false;
+        return invokeCheat("UnlockAllSkinsAndDecorations", message);
     }
 
-    bool toggleNoCollision(bool enable)
+    bool toggleNoCollision(bool enable, std::string &message)
     {
-        if (initializeDllInjection())
-            return invokeMethod<bool>("ToggleNoCollision", enable);
-
-        return false;
+        return invokeCheat("ToggleNoCollision", enable, message);
     }
 };

@@ -12,13 +12,14 @@ public:
     // passes the flag to the inner Electron process, bypassing the launcher wrapper exe
     // that rejects --remote-debugging-port as an unknown argument.
     Trainer() : CDPBase("zmws_trainer", CDPLaunchMethod::SteamLaunchUrl, "3867950") {}
-    virtual ~Trainer() {}
+    ~Trainer() override = default;
 
     // Navigate to the fightScene's gameLogic and collect all party heroes.
-    // Returns null/undefined if not currently in a battle.
+    // Returns early when not in a battle - including between scenes, when there is no scene at all.
     static constexpr const char *kGetHeroes =
         "  const cls = (n) => cc.js.getClassByName(n);"
-        "  const fs = cc.director.getScene().getComponentInChildren(cls('fightScene'));"
+        "  const sc = cc.director.getScene();"
+        "  const fs = sc && sc.getComponentInChildren(cls('fightScene'));"
         "  if (!fs) return 'fail: Please use this in battle.';"
         "  const gl = fs.mGameLogic;"
         "  if (!gl) return 'fail: Game logic not found.';"
@@ -33,108 +34,117 @@ public:
     // Cheat Functions
     // ============================================================
 
+    // The held cheats below apply once in the click - an error there refuses it - and then re-apply
+    // on an interval while they are on. An error in a later tick is reported through reportFailure()
+    // - the trainer shows "A cheat stopped working." - while being out of battle is not an error:
+    // kGetHeroes just returns early. Turning one off runs its restore once, and a restore that throws
+    // refuses the click.
+
     // Toggles "always full" HP for all party heroes.
     // Uses mLockHp — the game's own flag that blocks setHp — to prevent the damage
     // system from reducing HP between interval ticks. The interval re-locks on every
     // tick in case the game resets the flag (e.g. on entering a new battle state).
     // kGetHeroes early-returns are scoped inside the inner `fill` arrow function so
     // they don't abort the outer IIFE when not in battle.
-    bool toggleInfiniteHp(bool enable)
+    bool toggleInfiniteHp(bool enable, std::string &message)
     {
         if (enable)
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_hpTimer) clearInterval(window.__zmws_hpTimer);"
-                "  const fill = () => { try {"
+                "  const fill = () => {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => {"
                 "      h.mProp.mLockHp = false;"
                 "      h.mProp.setHp(h.mProp.getMaxHp());"
                 "      h.mProp.mLockHp = true;"
                 "    });"
-                "  } catch(e) {} };"
+                "  };"
                 "  fill();"
-                "  window.__zmws_hpTimer = setInterval(fill, 200);"
+                "  window.__zmws_hpTimer = setInterval(() => { try { fill(); }"
+                "    catch(e) { " + reportFailure("e") + " } }, 200);"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
         else
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_hpTimer) { clearInterval(window.__zmws_hpTimer); window.__zmws_hpTimer = null; }"
-                "  (function() { try {"
+                "  (function() {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => { h.mProp.mLockHp = false; });"
-                "  } catch(e) {} })();"
+                "  })();"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
     }
 
-    bool toggleInfiniteMp(bool enable)
+    bool toggleInfiniteMp(bool enable, std::string &message)
     {
         if (enable)
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_mpTimer) clearInterval(window.__zmws_mpTimer);"
-                "  const fill = () => { try {"
+                "  const fill = () => {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => {"
                 "      h.mProp.mLockMp = false;"
                 "      h.mProp.setMp(h.mProp.getMaxMp());"
                 "      h.mProp.mLockMp = true;"
                 "    });"
-                "  } catch(e) {} };"
+                "  };"
                 "  fill();"
-                "  window.__zmws_mpTimer = setInterval(fill, 200);"
+                "  window.__zmws_mpTimer = setInterval(() => { try { fill(); }"
+                "    catch(e) { " + reportFailure("e") + " } }, 200);"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
         else
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_mpTimer) { clearInterval(window.__zmws_mpTimer); window.__zmws_mpTimer = null; }"
-                "  (function() { try {"
+                "  (function() {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => { h.mProp.mLockMp = false; });"
-                "  } catch(e) {} })();"
+                "  })();"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
     }
 
     // Uses both mSkillFather (game-level invincibility flag) and mLockHp (blocks
     // setHp calls) for double protection. mSkillFather alone can be transiently
     // reset by attack animations, leaving a brief damage window; mLockHp closes
     // that window by preventing HP from changing at all.
-    bool toggleInvincibilityMode(bool enable)
+    bool toggleInvincibilityMode(bool enable, std::string &message)
     {
         if (enable)
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_invTimer) clearInterval(window.__zmws_invTimer);"
-                "  const apply = () => { try {"
+                "  const apply = () => {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => {"
                 "      h.mProp.mLockHp = true;"
                 "      h.mSkillFather = true;"
                 "      if (h.updateFatherState) h.updateFatherState();"
                 "    });"
-                "  } catch(e) {} };"
+                "  };"
                 "  apply();"
-                "  window.__zmws_invTimer = setInterval(apply, 200);"
+                "  window.__zmws_invTimer = setInterval(() => { try { apply(); }"
+                "    catch(e) { " + reportFailure("e") + " } }, 200);"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
         else
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_invTimer) { clearInterval(window.__zmws_invTimer); window.__zmws_invTimer = null; }"
-                "  (function() { try {"
+                "  (function() {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => {"
                 "      h.mProp.mLockHp = false;"
                 "      h.mSkillFather = false;"
                 "      if (h.updateFatherState) h.updateFatherState();"
                 "    });"
-                "  } catch(e) {} })();"
+                "  })();"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
     }
 
     // ---- Prototype helpers shared by damage-multiplier ----
@@ -189,18 +199,15 @@ public:
     // can distinguish hero mProp instances from enemy ones. First enable must be
     // done in battle (proto discovery requires a live hero); subsequent
     // enables/disables work from any scene.
-    bool toggleDamageReceivedMultiplier(bool enable, const std::string &multiplier = "1")
+    bool toggleDamageReceivedMultiplier(bool enable, const std::string &multiplier, std::string &message)
     {
         if (enable)
-            return executeJS(
+            return executeCheat(
                 "(() => {"
-                "  const val = parseFloat(" + multiplier + ");"
-                "  if (isNaN(val) || val < 1) return 'fail: Invalid multiplier.';"
-                + std::string(kGetOrFindProto)
-                + std::string(kInstallCountHpPatch) +
-                "  window.__zmws_dmgMult = val;"
-                "  if (window.__zmws_dmgHeroTimer) clearInterval(window.__zmws_dmgHeroTimer);"
-                "  const updateHeroSet = () => { try {"
+                "  const val = parseFloat('" + multiplier + "');"
+                "  if (isNaN(val) || val < 1) return 'fail: The multiplier must be at least 1.';"
+                + std::string(kGetOrFindProto) +
+                "  const updateHeroSet = () => {"
                 "    const _cls = (n) => cc.js.getClassByName(n);"
                 "    const _sc = cc.director.getScene();"
                 "    if (!_sc) return;"
@@ -213,77 +220,77 @@ public:
                 "      hs.add(h.mProp);"
                 "    }"
                 "    window.__zmws_heroSet = hs;"
-                "  } catch(e) {} };"
+                "  };"
                 "  updateHeroSet();"
-                "  window.__zmws_dmgHeroTimer = setInterval(updateHeroSet, 500);"
+                + std::string(kInstallCountHpPatch) +
+                "  window.__zmws_dmgMult = val;"
+                "  if (window.__zmws_dmgHeroTimer) clearInterval(window.__zmws_dmgHeroTimer);"
+                "  window.__zmws_dmgHeroTimer = setInterval(() => { try { updateHeroSet(); }"
+                "    catch(e) { " + reportFailure("e") + " } }, 500);"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
         else
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  delete window.__zmws_dmgMult;"
                 "  if (window.__zmws_dmgHeroTimer) { clearInterval(window.__zmws_dmgHeroTimer); window.__zmws_dmgHeroTimer = null; }"
                 "  delete window.__zmws_heroSet;"
                 + std::string(kMaybeUninstallPatch) +
                 "  return 'ok';"
-                "})()");
+                "})()", message);
     }
 
-    // Boosts each hero's ATK stat by the given multiplier via a 200ms interval.
-    // Stores the original ATK in a WeakMap on first encounter so it can be
-    // restored when the toggle is turned off. Enemies use a separate damage class
-    // (entityDamage), so boosting hero ATK is the correct way to increase player
-    // outgoing damage.
-    bool toggleAttackDamageMultiplier(bool enable, const std::string &multiplier = "1")
+    // Boosts each hero's base ATK by the given multiplier via a 200ms interval.
+    // Enemies use a separate damage class (entityDamage), so boosting hero ATK is the
+    // correct way to increase player outgoing damage.
+    // The base is the raw stat, mData.atk, which the game keeps encoded (battleUtil.decode reads
+    // it). getAtk() is no base: it adds equipment and buffs on top of the raw stat, so writing a
+    // multiple of it back through setAtk counted them twice, and the restore left ATK inflated.
+    // setAtk also refreshes the hero's stat signature (updateSign).
+    // The raw base is kept in a WeakMap on first encounter and restored on turning off.
+    bool toggleAttackDamageMultiplier(bool enable, const std::string &multiplier, std::string &message)
     {
         if (enable)
-            return executeJS(
+            return executeCheat(
                 "(() => {"
-                "  const mult = parseFloat(" + multiplier + ");"
-                "  if (isNaN(mult) || mult < 1) return 'fail: Invalid multiplier.';"
+                "  const mult = parseFloat('" + multiplier + "');"
+                "  if (isNaN(mult) || mult < 1) return 'fail: The multiplier must be at least 1.';"
+                "  const util = window.battleUtil;"
+                "  if (!util || typeof util.decode !== 'function')"
+                "    return 'fail: Not found in this version of the game: battleUtil.decode';"
                 "  if (window.__zmws_atkTimer) clearInterval(window.__zmws_atkTimer);"
                 "  if (!window.__zmws_heroBaseAtk) window.__zmws_heroBaseAtk = new WeakMap();"
                 "  window.__zmws_atkMult = mult;"
-                "  const apply = () => { try {"
+                "  const apply = () => {"
                 + std::string(kGetHeroes) +
                 "    heroes.forEach(h => {"
                 "      const mp = h.mProp;"
-                "      if (!window.__zmws_heroBaseAtk.has(mp)) {"
-                "        const base = typeof mp.getAtk === 'function' ? mp.getAtk() : mp.mData.atk;"
-                "        window.__zmws_heroBaseAtk.set(mp, base);"
-                "      }"
-                "      const base = window.__zmws_heroBaseAtk.get(mp);"
-                "      if (base != null) {"
-                "        const boosted = base * window.__zmws_atkMult;"
-                "        if (typeof mp.setAtk === 'function') mp.setAtk(boosted);"
-                "        else mp.mData.atk = boosted;"
-                "      }"
+                "      if (!window.__zmws_heroBaseAtk.has(mp))"
+                "        window.__zmws_heroBaseAtk.set(mp, util.decode(mp.mData.atk));"
+                "      mp.setAtk(window.__zmws_heroBaseAtk.get(mp) * window.__zmws_atkMult);"
                 "    });"
-                "  } catch(e) {} };"
+                "  };"
                 "  apply();"
-                "  window.__zmws_atkTimer = setInterval(apply, 200);"
+                "  window.__zmws_atkTimer = setInterval(() => { try { apply(); }"
+                "    catch(e) { " + reportFailure("e") + " } }, 200);"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
         else
-            return executeJS(
+            return executeCheat(
                 "(() => {"
                 "  if (window.__zmws_atkTimer) { clearInterval(window.__zmws_atkTimer); window.__zmws_atkTimer = null; }"
-                "  (function() { try {"
+                "  (function() {"
                 + std::string(kGetHeroes) +
                 "    if (window.__zmws_heroBaseAtk) {"
                 "      heroes.forEach(h => {"
-                "        const mp = h.mProp;"
-                "        const base = window.__zmws_heroBaseAtk.get(mp);"
-                "        if (base != null) {"
-                "          if (typeof mp.setAtk === 'function') mp.setAtk(base);"
-                "          else mp.mData.atk = base;"
-                "        }"
+                "        const base = window.__zmws_heroBaseAtk.get(h.mProp);"
+                "        if (base != null) h.mProp.setAtk(base);"
                 "      });"
                 "    }"
-                "  } catch(e) {} })();"
+                "  })();"
                 "  delete window.__zmws_heroBaseAtk;"
                 "  delete window.__zmws_atkMult;"
                 "  return 'ok';"
-                "})()");
+                "})()", message);
     }
 };

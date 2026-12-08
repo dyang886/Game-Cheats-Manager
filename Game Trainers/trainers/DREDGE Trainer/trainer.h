@@ -7,17 +7,11 @@ class Trainer : public MonoBase
 {
 public:
     Trainer() : MonoBase(L"DREDGE.exe") {} // x86
-    virtual ~Trainer() {}
+    ~Trainer() override = default;
 
-    static inline const wchar_t *moduleName = L"mono-2.0-bdwgc.dll";
-
-    bool godMode(bool enable)
+    bool godMode(bool enable, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "SetGodMode", {enable});
-        }
-        return false;
+        return invokeCheat("SetGodMode", {enable}, message);
     }
 
     // Sanity is computed on the x87 stack and stored to [edi+18] in two JIT-compiled places. Both
@@ -73,66 +67,41 @@ public:
     }
 
     // DLL injection methods
-    std::string getItemList()
+
+    /// Feeds the Spawn Item lookup table: one row per line, '>'-separated, named in the game's
+    /// current language.
+    bool getItemList(std::string &rows, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethodReturn("", "GCMInjection", "GetItemList", {});
-        }
-        return "";
+        return invokeCheat("GetItemList", message, &rows);
     }
 
-    bool spawnItem(int itemIndex)
+    bool spawnItem(int itemIndex, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "SpawnItem", {itemIndex});
-        }
-        return false;
+        return invokeCheat("SpawnItem", {itemIndex}, message);
     }
 
-    bool addFunds(float amount)
+    bool addFunds(float amount, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "AddFunds", {amount});
-        }
-        return false;
+        return invokeCheat("AddFunds", {amount}, message);
     }
 
-    bool repairAll()
+    bool repairAll(std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "RepairAll", {});
-        }
-        return false;
+        return invokeCheat("RepairAll", message);
     }
 
-    bool restockAll()
+    bool restockAll(std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "RestockAll", {});
-        }
-        return false;
+        return invokeCheat("RestockAll", message);
     }
 
-    bool clearWeather()
+    bool clearWeather(std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "ClearWeather", {});
-        }
-        return false;
+        return invokeCheat("ClearWeather", message);
     }
 
-    bool freezeTime(bool freeze)
+    bool freezeTime(bool freeze, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("", "GCMInjection", "FreezeTime", {freeze});
-        }
-        return false;
+        return invokeCheat("FreezeTime", {freeze}, message);
     }
 };

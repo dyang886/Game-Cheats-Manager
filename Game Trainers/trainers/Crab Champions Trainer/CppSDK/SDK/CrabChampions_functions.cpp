@@ -157,107 +157,6 @@ void ACrabAnvil::OnRep_OwningPS()
 }
 
 
-// Function CrabChampions.CrabGM.DebugCompleteIsland
-// (Final, Exec, Native, Public)
-
-void ACrabGM::DebugCompleteIsland()
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabGM", "DebugCompleteIsland");
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, nullptr);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
-// Function CrabChampions.CrabGM.DebugEndRun
-// (Final, Exec, Native, Public)
-
-void ACrabGM::DebugEndRun()
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabGM", "DebugEndRun");
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, nullptr);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
-// Function CrabChampions.CrabGM.DebugGoToIsland
-// (Final, Exec, Native, Public)
-// Parameters:
-// int32                                   IslandToGoTo                                           (Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-
-void ACrabGM::DebugGoToIsland(int32 IslandToGoTo)
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabGM", "DebugGoToIsland");
-
-	Params::CrabGM_DebugGoToIsland Parms{};
-
-	Parms.IslandToGoTo = IslandToGoTo;
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, &Parms);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
-// Function CrabChampions.CrabGM.DebugGoToNextBiome
-// (Final, Exec, Native, Public)
-
-void ACrabGM::DebugGoToNextBiome()
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabGM", "DebugGoToNextBiome");
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, nullptr);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
-// Function CrabChampions.CrabGM.DebugGoToNextIsland
-// (Final, Exec, Native, Public)
-
-void ACrabGM::DebugGoToNextIsland()
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabGM", "DebugGoToNextIsland");
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, nullptr);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
 // Function CrabChampions.CrabGM.OnNavigationGenerationFinished
 // (Final, Native, Protected)
 // Parameters:
@@ -800,15 +699,15 @@ void ACrabEnemyC::OnRep_EnemyBuff()
 }
 
 
-// Function CrabChampions.CrabChest.OnRep_IsChestOpened
+// Function CrabChampions.CrabChest.OnRep_ChestInfo
 // (Final, Native, Protected)
 
-void ACrabChest::OnRep_IsChestOpened()
+void ACrabChest::OnRep_ChestInfo()
 {
 	static class UFunction* Func = nullptr;
 
 	if (Func == nullptr)
-		Func = Class->GetFunction("CrabChest", "OnRep_IsChestOpened");
+		Func = Class->GetFunction("CrabChest", "OnRep_ChestInfo");
 
 	auto Flgs = Func->FunctionFlags;
 	Func->FunctionFlags |= 0x400;
@@ -819,15 +718,15 @@ void ACrabChest::OnRep_IsChestOpened()
 }
 
 
-// Function CrabChampions.CrabChest.OnRep_OwningPS
+// Function CrabChampions.CrabChest.OnRep_ChestOpenState
 // (Final, Native, Protected)
 
-void ACrabChest::OnRep_OwningPS()
+void ACrabChest::OnRep_ChestOpenState()
 {
 	static class UFunction* Func = nullptr;
 
 	if (Func == nullptr)
-		Func = Class->GetFunction("CrabChest", "OnRep_OwningPS");
+		Func = Class->GetFunction("CrabChest", "OnRep_ChestOpenState");
 
 	auto Flgs = Func->FunctionFlags;
 	Func->FunctionFlags |= 0x400;
@@ -2638,39 +2537,6 @@ void ACrabPC::ServerUploadLobbyStats(const struct FCrabLobbyStats& LobbyStats)
 }
 
 
-// Function CrabChampions.CrabPhysicsActor.OnComponentHit
-// (Final, Native, Public, HasOutParams, HasDefaults)
-// Parameters:
-// class UPrimitiveComponent*              HitComponent                                           (Parm, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-// class AActor*                           OtherActor                                             (Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-// class UPrimitiveComponent*              OtherComp                                              (Parm, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-// const struct FVector&                   NormalImpulse                                          (Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-// const struct FHitResult&                Hit                                                    (ConstParm, Parm, OutParm, ReferenceParm, IsPlainOldData, NoDestructor, ContainsInstancedReference, NativeAccessSpecifierPublic)
-
-void ACrabPhysicsActor::OnComponentHit(class UPrimitiveComponent* HitComponent, class AActor* OtherActor, class UPrimitiveComponent* OtherComp, const struct FVector& NormalImpulse, const struct FHitResult& Hit)
-{
-	static class UFunction* Func = nullptr;
-
-	if (Func == nullptr)
-		Func = Class->GetFunction("CrabPhysicsActor", "OnComponentHit");
-
-	Params::CrabPhysicsActor_OnComponentHit Parms{};
-
-	Parms.HitComponent = HitComponent;
-	Parms.OtherActor = OtherActor;
-	Parms.OtherComp = OtherComp;
-	Parms.NormalImpulse = std::move(NormalImpulse);
-	Parms.Hit = std::move(Hit);
-
-	auto Flgs = Func->FunctionFlags;
-	Func->FunctionFlags |= 0x400;
-
-	UObject::ProcessEvent(Func, &Parms);
-
-	Func->FunctionFlags = Flgs;
-}
-
-
 // Function CrabChampions.CrabPhysicsActor.OnRep_IsExploded
 // (Final, Native, Protected)
 
@@ -4286,6 +4152,31 @@ void UCrabSliderUI::OnMainSliderValueChanged(float Value)
 		Func = Class->GetFunction("CrabSliderUI", "OnMainSliderValueChanged");
 
 	Params::CrabSliderUI_OnMainSliderValueChanged Parms{};
+
+	Parms.Value = Value;
+
+	auto Flgs = Func->FunctionFlags;
+	Func->FunctionFlags |= 0x400;
+
+	UObject::ProcessEvent(Func, &Parms);
+
+	Func->FunctionFlags = Flgs;
+}
+
+
+// Function CrabChampions.CrabSoundMenuUI.OnSliderValueChanged
+// (Final, Native, Protected)
+// Parameters:
+// float                                   Value                                                  (Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+
+void UCrabSoundMenuUI::OnSliderValueChanged(float Value)
+{
+	static class UFunction* Func = nullptr;
+
+	if (Func == nullptr)
+		Func = Class->GetFunction("CrabSoundMenuUI", "OnSliderValueChanged");
+
+	Params::CrabSoundMenuUI_OnSliderValueChanged Parms{};
 
 	Parms.Value = Value;
 

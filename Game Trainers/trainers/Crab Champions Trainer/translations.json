@@ -4,6 +4,9 @@
         "Please run the game first.": "Please run the game first.",
         "Failed to activate.": "Failed to activate.",
         "Failed to activate / deactivate.": "Failed to activate / deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "The game is not responding. Switch back to the game and try again.": "The game is not responding. Switch back to the game and try again.",
+        "Failed to load the list.": "Failed to load the list.",
         "Process Name:": "Process Name:",
         "Process ID:": "Process ID:",
         "Crab Champions Trainer": "Crab Champions Trainer",
@@ -39,13 +42,25 @@
         "Unlock All Weapons (Non Permanent)": "Unlock All Weapons (Non Permanent)",
         "Unlock All Melee (Non Permanent)": "Unlock All Melee (Non Permanent)",
         "Unlock All Abilities (Non Permanent)": "Unlock All Abilities (Non Permanent)",
-        "Unlock All Cosmetics (Non Permanent)": "Unlock All Cosmetics (Non Permanent)"
+        "Unlock All Cosmetics (Non Permanent)": "Unlock All Cosmetics (Non Permanent)",
+        "Please enter the lobby or a run first.": "Please enter the lobby or a run first.",
+        "The value cannot be negative.": "The value cannot be negative.",
+        "The multiplier must be greater than 0.": "The multiplier must be greater than 0.",
+        "Your crab has no weapon equipped.": "Your crab has no weapon equipped.",
+        "Your crab has no ability or melee equipped.": "Your crab has no ability or melee equipped.",
+        "No weapon, ability or melee ranks were found in your save.": "No weapon, ability or melee ranks were found in your save.",
+        "This item ID is not in the Weapon / Ability / Melee List.": "This item ID is not in the Weapon / Ability / Melee List.",
+        "This rank ID is not in the Rank List.": "This rank ID is not in the Rank List.",
+        "The game did not respond in time. Try again once it has finished loading.": "The game did not respond in time. Try again once it has finished loading."
     },
     "zh_CN": {
         "简体中文": "简体中文",
         "Please run the game first.": "请先运行游戏。",
         "Failed to activate.": "激活失败。",
         "Failed to activate / deactivate.": "激活 / 停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "The game is not responding. Switch back to the game and try again.": "游戏没有响应。请切回游戏后重试。",
+        "Failed to load the list.": "加载列表失败。",
         "Process Name:": "进程名称：",
         "Process ID:": "进程 ID:",
         "Crab Champions Trainer": "《螃蟹冠军》修改器",
@@ -81,6 +96,15 @@
         "Unlock All Weapons (Non Permanent)": "解锁全部武器（非永久）",
         "Unlock All Melee (Non Permanent)": "解锁全部近战武器（非永久）",
         "Unlock All Abilities (Non Permanent)": "解锁全部技能（非永久）",
-        "Unlock All Cosmetics (Non Permanent)": "解锁全部外观（非永久）"
+        "Unlock All Cosmetics (Non Permanent)": "解锁全部外观（非永久）",
+        "Please enter the lobby or a run first.": "请先进入大厅或开始一局游戏。",
+        "The value cannot be negative.": "数值不能为负数。",
+        "The multiplier must be greater than 0.": "倍率必须大于 0。",
+        "Your crab has no weapon equipped.": "你的螃蟹没有装备武器。",
+        "Your crab has no ability or melee equipped.": "你的螃蟹没有装备技能或近战武器。",
+        "No weapon, ability or melee ranks were found in your save.": "存档中没有找到任何武器、技能或近战武器的段位。",
+        "This item ID is not in the Weapon / Ability / Melee List.": "该项目 ID 不在武器 / 技能 / 近战列表中。",
+        "This rank ID is not in the Rank List.": "该段位 ID 不在段位列表中。",
+        "The game did not respond in time. Try again once it has finished loading.": "游戏未能及时响应，请等待加载完成后重试。"
     }
 }

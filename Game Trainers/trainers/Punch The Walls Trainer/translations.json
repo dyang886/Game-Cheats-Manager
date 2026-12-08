@@ -5,6 +5,7 @@
         "Please restart the game and the trainer.": "Please restart the game and the trainer.",
         "Failed to activate.": "Failed to activate.",
         "Failed to activate / deactivate.": "Failed to activate / deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
         "Process Name:": "Process Name:",
         "Process ID:": "Process ID:",
         "Punch The Walls Trainer": "Punch The Walls Trainer",
@@ -25,9 +26,10 @@
         "Please restart the game and the trainer.": "请重启游戏和修改器。",
         "Failed to activate.": "激活失败。",
         "Failed to activate / deactivate.": "激活 / 停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
         "Process Name:": "进程名称：",
         "Process ID:": "进程 ID:",
-        "Punch The Walls Trainer": "Punch The Walls 修改器",
+        "Punch The Walls Trainer": "《Punch The Walls》修改器",
         "Apply": "应用",
         "Set Coins": "设置金币",
         "Set Dynamite": "设置炸药",
@@ -35,7 +37,7 @@
         "Set Vacuum Capacity": "设置集尘桶容量",
         "Clear Vacuum": "清空集尘桶",
         "No Debris": "不掉落方块",
-        "Please load a save first.": "请先读取存档。",
+        "Please load a save first.": "请先载入存档。",
         "No Charge Cooldown": "蓄力拳无冷却",
         "Shredder Payouts Multiplier": "粉碎机收益倍率"
     }

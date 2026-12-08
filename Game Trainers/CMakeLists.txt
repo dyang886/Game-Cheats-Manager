@@ -7,7 +7,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/AddTrainer.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/VerifyPayload.cmake)
 
 add_subdirectory(common)
 
@@ -27,23 +26,18 @@ foreach(TRAINER_CMAKE_FILE ${TRAINER_CMAKE_FILES})
     get_filename_component(TRAINER_DIR "${TRAINER_CMAKE_FILE}" DIRECTORY)
     get_filename_component(TRAINER_FOLDER "${TRAINER_DIR}" NAME)
 
+    # The manifest's ARCH is read here, before add_subdirectory(), so that a trainer for the other
+    # platform is never configured at all.
     file(READ "${TRAINER_CMAKE_FILE}" TRAINER_CMAKE_CONTENT)
-    string(REGEX MATCH "set\\([ \t]*TRAINER_ARCH[ \t]+\"?([^\"\r\n\)]+)\"?[ \t]*\\)" TRAINER_ARCH_MATCH "${TRAINER_CMAKE_CONTENT}")
-
-    if(TRAINER_ARCH_MATCH)
-        set(TRAINER_ARCH "${CMAKE_MATCH_1}")
-    elseif(TRAINER_CMAKE_CONTENT MATCHES "add_trainer")
-        if(TRAINER_CMAKE_CONTENT MATCHES "ARCH[ 	]+\"?([A-Za-z0-9_]+)\"?")
-            set(TRAINER_ARCH "${CMAKE_MATCH_1}")
-        else()
-            message(WARNING "Skipping ${TRAINER_FOLDER}: add_trainer() must declare ARCH")
-            continue()
-        endif()
-    else()
-        message(WARNING "Skipping ${TRAINER_FOLDER}: no add_trainer() call and no set(TRAINER_ARCH ...)")
+    if(NOT TRAINER_CMAKE_CONTENT MATCHES "add_trainer")
+        message(WARNING "Skipping ${TRAINER_FOLDER}: its CMakeLists.txt is not an add_trainer() call")
         continue()
     endif()
-    set(TRAINER_REQUIRED_ARCH "${TRAINER_ARCH}")
+    if(NOT TRAINER_CMAKE_CONTENT MATCHES "ARCH[ \t]+\"?([A-Za-z0-9_]+)\"?")
+        message(WARNING "Skipping ${TRAINER_FOLDER}: add_trainer() must declare ARCH")
+        continue()
+    endif()
+    set(TRAINER_ARCH "${CMAKE_MATCH_1}")
 
     if(TRAINER_ARCH STREQUAL CURRENT_PLATFORM)
         message(STATUS "Adding: ${TRAINER_FOLDER} (${TRAINER_ARCH})")

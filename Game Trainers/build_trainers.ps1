@@ -1,6 +1,7 @@
 # Build script for Game Trainers.
-# Discovers trainers from trainers/*/CMakeLists.txt. Each trainer CMake file must
-# define GAME_NAME, TRAINER_NAME, and TRAINER_ARCH.
+# Discovers trainers from trainers/*/CMakeLists.txt, each one add_trainer() call. The name is the
+# folder's, the CMake target is the folder with every other character than A-Z, a-z, 0-9 and _
+# turned into _, and the platform is the manifest's ARCH.
 
 param(
     [string]$Trainer = "",
@@ -24,21 +25,6 @@ $logDir = Join-Path $buildDir "logs"
 # -All: every trainer's outcome, for the summary at the end.
 $buildResults = [System.Collections.Generic.List[object]]::new()
 
-function Get-CMakeSetValue {
-    param(
-        [string]$Content,
-        [string]$Name
-    )
-
-    $pattern = "(?m)^\s*set\s*\(\s*$([regex]::Escape($Name))\s+`"?([^`"`r`n\)]+)`"?\s*\)"
-    $match = [regex]::Match($Content, $pattern)
-    if (-not $match.Success) {
-        return $null
-    }
-
-    return $match.Groups[1].Value.Trim()
-}
-
 function Get-Trainers {
     $trainersDir = Join-Path $scriptDir "trainers"
     if (-not (Test-Path -LiteralPath $trainersDir)) {
@@ -53,28 +39,16 @@ function Get-Trainers {
             }
 
             $content = Get-Content -LiteralPath $cmakeFile -Raw
-            $target = Get-CMakeSetValue $content "GAME_NAME"
-            $name = Get-CMakeSetValue $content "TRAINER_NAME"
-            $arch = Get-CMakeSetValue $content "TRAINER_ARCH"
-
-            # Trainers written against add_trainer() derive their names from the folder and declare
-            # ARCH in the manifest. Older ones still set all three themselves.
-            if (-not $arch -and $content -match 'add_trainer\s*\(') {
-                $name = $_.Name
-                $target = ($name -replace '[^A-Za-z0-9_]', '_')
-                $arch = if ($content -match 'ARCH\s+"?([A-Za-z0-9_]+)"?') { $Matches[1] } else { $null }
-            }
-
-            if (-not $target -or -not $name -or -not $arch) {
-                Write-Warning "Skipping $($_.Name): CMakeLists.txt must define GAME_NAME, TRAINER_NAME, and TRAINER_ARCH."
+            if ($content -notmatch 'add_trainer\s*\(' -or $content -notmatch '\bARCH\s+"?([A-Za-z0-9_]+)"?') {
+                Write-Warning "Skipping $($_.Name): CMakeLists.txt must be an add_trainer() call that declares ARCH."
                 return
             }
 
             [pscustomobject]@{
                 Folder = $_.Name
-                Name = $name
-                Target = $target
-                Architecture = $arch
+                Name = $_.Name
+                Target = ($_.Name -replace '[^A-Za-z0-9_]', '_')
+                Architecture = $Matches[1]
             }
         } |
         Sort-Object Name

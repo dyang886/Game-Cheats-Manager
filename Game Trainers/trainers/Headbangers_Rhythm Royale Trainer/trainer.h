@@ -1,38 +1,50 @@
 // trainer.h
 #pragma once
 
-#include "TrainerBase.h"
+#include <cstdint>
 
-class Trainer : public TrainerBase
+#include "Il2CppBase.h"
+
+class Trainer : public Il2CppBase
 {
 public:
-    Trainer() : TrainerBase(L"Headbangers.exe") {} // x64
+    Trainer() : Il2CppBase(L"Headbangers.exe") {} // x64
     ~Trainer() override = default;
 
-    // Constants
-    static inline const wchar_t *moduleName = L"GameAssembly.dll";
-
-    inline bool setBread(int newVal)
+    /// The bread (crumbs) balance. Set through the game's own setter, so the counters on screen and
+    /// the save follow.
+    bool setBread(bool enable, int value, std::string &message)
     {
-        return holdValue("SetBread", {moduleName, {0x036E2A88, 0xA0, 0xE60, 0x48, 0x18, 0x10, 0x30, 0x20}}, newVal);
+        return invokeCheat("SetBread", {enable, value}, message);
     }
 
-    inline bool setWins(int newVal)
+    /// The current season's pass XP, kept at least at the value and never past the season's cap. The
+    /// game unlocks the rewards of every level it passes. It never lowers XP, so a value below what
+    /// the save already has is refused.
+    bool setSeasonPassXP(bool enable, int value, std::string &message)
     {
-        return holdValue("SetWins", {moduleName, {0x036E2A88, 0xA0, 0xE18, 0x188, 0x48, 0xD8, 0x678, 0x78}}, newVal);
+        return invokeCheat("SetSeasonPassXP", {enable, value}, message);
     }
 
-    // The XP store is `mov [rsi+20],ebx`; the cave loads ebx with the new value first.
-    inline bool setXP(int newVal)
+    /// The player's wins, the stat the belt on the profile is picked by. Applied while signed in.
+    bool setWins(bool enable, int value, std::string &message)
     {
-        return hookCode("SetXP", CodeSite::aob(moduleName, "7A 00 84 C0 75 69 89 5E 20 48 8B 47 20", 6), 7,
-                        [newVal](CaveBuilder &cave)
-                        {
-                            cave.ripRelative({0x8B, 0x1D}, "xp") // mov ebx,[xp]
-                                .original()                      // mov [rsi+20],ebx ; mov rax,[rdi+20]
-                                .jmpBack()
-                                .label("xp")
-                                .value(newVal);
-                        });
+        return invokeCheat("SetWins", {enable, value}, message);
+    }
+
+private:
+    /// Mirrors CheatArgs in IL2CPP.cpp, which receives it byte for byte as its thread parameter.
+    struct CheatArgs
+    {
+        int32_t enable = 0;
+        int32_t i = 0;
+        float f = 0.0f;
+    };
+
+    /// Lets the cheats above pass CheatArgs as a braced list; the base sends it and passes the
+    /// payload's answer on.
+    bool invokeCheat(const char *name, const CheatArgs &args, std::string &message)
+    {
+        return Il2CppBase::invokeCheat(name, args, message);
     }
 };

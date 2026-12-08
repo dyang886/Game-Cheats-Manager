@@ -35,9 +35,11 @@ public:
             return false;
         }
 
-        // 'sub [rax+10],r13d' (44 29 68 10) -> NOPs: the sun cost is never subtracted.
+        // 'sub [rax+10],r12d' (44 29 60 10) -> NOPs: the sun cost is never subtracted. It is
+        // TakeSunMoney inlined into Board.MouseDownWithPlant, followed by 'mov r8d,[rsp+44] ;
+        // mov r9d,6' (1.5.1).
         if (!patchCode("NoPlantCost3",
-                       CodeSite::aob(moduleName, "44 ?? ?? ?? 44 ?? ?? ?? ?? ?? ?? ?? 41 ?? ?? ?? ?? ?? 41 ?? ?? 48 ?? ?? ?? ??"),
+                       CodeSite::aob(moduleName, "44 29 ?? 10 44 8B ?? 24 ?? 41 B9 06 00 00 00"),
                        {0x90, 0x90, 0x90, 0x90}))
         {
             disable("NoPlantCost1");
@@ -121,7 +123,10 @@ public:
         return true;
     }
 
-    // 'inc / dec [rax+00000090]' both store the cheat's tree food count instead.
+    // 'inc / dec [rax+00000090]' both store the cheat's tree food count instead. rax is the
+    // profile's mPurchases array and 0x90 its element 28, tree food: the purchase site is found by
+    // the array bounds check before it ('cmp [rax+18],1C ; jbe'), since a cutscene increments
+    // another profile field at the same offset.
     inline bool setTreeFood(int newVal)
     {
         auto store = [newVal](CaveBuilder &cave)
@@ -129,7 +134,7 @@ public:
             cave.bytes({0xC7, 0x80, 0x90, 0x00, 0x00, 0x00}).value(newVal) // mov dword ptr [rax+90],newVal
                 .jmpBack();
         };
-        if (!hookCode("TreeFoodInc", CodeSite::aob(nullptr, "FF 80 90 00 00 00"), 6, store))
+        if (!hookCode("TreeFoodInc", CodeSite::aob(nullptr, "83 78 18 1C 0F 86 ?? ?? ?? ?? FF 80 90 00 00 00", 10), 6, store))
             return false;
         if (!hookCode("TreeFoodDec", CodeSite::aob(nullptr, "FF 88 90 00 00 00 48 8B 4B"), 6, store))
         {
@@ -151,70 +156,51 @@ public:
                         });
     }
 
-    std::string getPlantList()
+    /// The plants the Zen Garden can be given, one "<id>><name>" row per line, for the lookup table.
+    bool getPlantList(std::string &rows, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethodReturn("GetPlantList");
-        }
-        return "";
+        return invokeCheat("GetPlantList", message, &rows);
     }
 
-    bool addPlantToGarden(int plantID, int direction = 0)
+    bool addPlantToGarden(int plantID, int direction, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            struct PlantArgs
-            {
-                int plantID;
-                int direction; // 0 = Right, 1 = Left
-            };
-            PlantArgs args = {plantID, direction};
-            return invokeMethod<PlantArgs>("AddPlantToGarden", args);
-        }
-        return false;
+        return invokeCheat("AddPlantToGarden", PlantArgs{plantID, direction}, message);
     }
 
-    bool instantCompleteLevel()
+    bool instantCompleteLevel(std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("InstantCompleteLevel");
-        }
-        return false;
+        return invokeCheat("InstantCompleteLevel", message);
     }
 
-    std::string getZombieList()
+    /// The zombies that can be spawned, one "<id>><name>" row per line, for the lookup table.
+    bool getZombieList(std::string &rows, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethodReturn("GetZombieList");
-        }
-        return "";
+        return invokeCheat("GetZombieList", message, &rows);
     }
 
-    bool spawnZombie(int zombieType, int row, bool isEveryRow = false)
+    bool spawnZombie(int zombieType, int row, bool isEveryRow, std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            struct ZombieArgs
-            {
-                int type;
-                int row;
-                bool isEveryRow;
-            };
-            ZombieArgs args = {zombieType, row, isEveryRow};
-            return invokeMethod<ZombieArgs>("SpawnZombie", args);
-        }
-        return false;
+        return invokeCheat("SpawnZombie", ZombieArgs{zombieType, row, isEveryRow}, message);
     }
 
-    bool fullScreenJalapeno()
+    bool fullScreenJalapeno(std::string &message)
     {
-        if (initializeDllInjection())
-        {
-            return invokeMethod("FullScreenJalapeno");
-        }
-        return false;
+        return invokeCheat("FullScreenJalapeno", message);
     }
+
+private:
+    /// Mirrors PlantArgs in IL2CPP.cpp, which receives it byte for byte as its thread parameter.
+    struct PlantArgs
+    {
+        int plantID;
+        int direction; // 0 = Right, 1 = Left
+    };
+
+    /// Mirrors SpawnZombieArgs in IL2CPP.cpp, which receives it byte for byte as its thread parameter.
+    struct ZombieArgs
+    {
+        int type;
+        int row;
+        bool isEveryRow;
+    };
 };

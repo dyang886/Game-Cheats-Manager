@@ -1,80 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using PugTool.Unity.Singleton;
 using UnityEngine;
 
-public class MainThreadDispatcher : MonoBehaviour
+public static partial class GCMInjection
 {
-    private static MainThreadDispatcher instance;
-    private readonly Queue<Action> actionQueue = new Queue<Action>();
-
-    private void Awake()
-    {
-        if (instance != null)
-        {
-            Destroy(this);
-            return;
-        }
-
-        instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    private void Update()
-    {
-        while (true)
-        {
-            Action action;
-            lock (actionQueue)
-            {
-                if (actionQueue.Count == 0)
-                    break;
-
-                action = actionQueue.Dequeue();
-            }
-
-            try
-            {
-                action.Invoke();
-            }
-            catch (Exception ex)
-            {
-                GCMInjection.LogException("Queued action failed", ex);
-            }
-        }
-
-        GCMInjection.Tick();
-    }
-
-    public static bool Enqueue(Action action)
-    {
-        if (instance == null)
-            return false;
-
-        lock (instance.actionQueue)
-        {
-            instance.actionQueue.Enqueue(action);
-        }
-
-        return true;
-    }
-}
-
-public static class GCMInjection
-{
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendData(string message);
-
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendResponse(string message);
-
-    /// <summary>
-    /// Reply for an apply action that succeeded. Anything else the trainer receives is a message to
-    /// show the user, run through its own translation table - so the strings below are the keys.
-    /// </summary>
-    private const string ResponseOk = "OK";
-
     /// <summary>
     /// Every cheat that leans on the player's attribute pipeline registers at this priority.
     /// PlayerCore sorts its calculations by descending priority, so the lowest value runs last -
@@ -118,61 +48,31 @@ public static class GCMInjection
     private static GameFlagInt talismanSlotsGuardedFlag;
     private static int talismanSlotsOriginal;
 
-    private static void Log(string message)
+    static partial void Tick()
     {
-        SendData("[GCMInjection] " + message);
-    }
+        if (godModeEnabled)
+            ApplyGodMode();
 
-    public static void LogException(string context, Exception ex)
-    {
-        Log(context + ": " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
-    }
+        if (infiniteHealthEnabled)
+            ApplyInfiniteHealth();
 
-    public static void Initialize()
-    {
-        if (GameObject.Find("GCM MainThreadDispatcher") != null)
-        {
-            Log("Rubinite injection already initialized.");
-            return;
-        }
+        if (moveSpeedEnabled)
+            KeepAttrCalculation(moveSpeedCalculation);
 
-        GameObject go = new GameObject("GCM MainThreadDispatcher");
-        go.AddComponent<MainThreadDispatcher>();
-        Log("Initialized Rubinite injection.");
-    }
+        if (damageMultiplierEnabled)
+            KeepAttrCalculation(damageMultiplierCalculation);
 
-    public static void Tick()
-    {
-        try
-        {
-            if (godModeEnabled)
-                ApplyGodMode();
-
-            if (infiniteHealthEnabled)
-                ApplyInfiniteHealth();
-
-            if (moveSpeedEnabled)
-                KeepAttrCalculation(moveSpeedCalculation);
-
-            if (damageMultiplierEnabled)
-                KeepAttrCalculation(damageMultiplierCalculation);
-
-            if (talismanSlotsEnabled)
-                ApplyTalismanSlots();
-        }
-        catch (Exception ex)
-        {
-            Log("Tick failed: " + ex.Message);
-        }
+        if (talismanSlotsEnabled)
+            ApplyTalismanSlots();
     }
 
     // ============================================================
     // Trainer entry points
     // ============================================================
 
-    public static void ToggleGodMode(bool enabled)
+    public static string ToggleGodMode(bool enabled)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             godModeEnabled = enabled;
 
@@ -186,9 +86,9 @@ public static class GCMInjection
         });
     }
 
-    public static void ToggleInfiniteHealth(bool enabled)
+    public static string ToggleInfiniteHealth(bool enabled)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             infiniteHealthEnabled = enabled;
 
@@ -209,9 +109,9 @@ public static class GCMInjection
         });
     }
 
-    public static void SetMoveSpeed(bool enabled, float value)
+    public static string SetMoveSpeed(bool enabled, float value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             moveSpeedEnabled = enabled;
             moveSpeed = Mathf.Clamp(SanitizeFloat(value, 7f), 0.1f, 1000f);
@@ -234,9 +134,9 @@ public static class GCMInjection
         });
     }
 
-    public static void SetDamageMultiplier(bool enabled, float value)
+    public static string SetDamageMultiplier(bool enabled, float value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             damageMultiplierEnabled = enabled;
             damageMultiplier = Mathf.Clamp(SanitizeFloat(value, 1f), 0f, 10000f);
@@ -259,9 +159,9 @@ public static class GCMInjection
         });
     }
 
-    public static void SetTalismanSlots(bool enabled, int value)
+    public static string SetTalismanSlots(bool enabled, int value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             talismanSlotsEnabled = enabled;
             talismanSlots = value;
@@ -277,9 +177,9 @@ public static class GCMInjection
     }
 
     /// <summary>Overwrites the Blood Dust the player is carrying.</summary>
-    public static void SetBloodDust(int value)
+    public static string SetBloodDust(int value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             GamePlayCore core = Core;
             if (core == null || core.dust == null)
@@ -296,9 +196,9 @@ public static class GCMInjection
     /// name rather than the one the shop shows, but this is the currency CreateNotchSelection and
     /// CreateHPBottleSelection charge against - talisman notches and health bottle upgrades.
     /// </summary>
-    public static void SetImpureCrystal(int value)
+    public static string SetImpureCrystal(int value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             GamePlayCore core = Core;
             if (core == null || core.PurebloodCrystalShard_Count == null)
@@ -631,45 +531,6 @@ public static class GCMInjection
         {
             GamePlayCore core = Core;
             return (core == null) ? null : core.player;
-        }
-    }
-
-    /// <summary>
-    /// Runs a cheat on the game's main thread and answers the trainer exactly once. The cheat
-    /// returns null to report success and a message to refuse; the trainer looks that message up in
-    /// its own translation table, so it has to match a key in translations.json.
-    ///
-    /// Toggles and apply actions both come through here, and the trainer blocks on the reply either
-    /// way - so every path out, an unhandled exception included, has to answer.
-    /// </summary>
-    private static void RunCheat(Func<string> cheat)
-    {
-        bool queued = MainThreadDispatcher.Enqueue(delegate
-        {
-            string message;
-
-            try
-            {
-                message = cheat.Invoke();
-            }
-            catch (Exception ex)
-            {
-                LogException("Cheat failed", ex);
-                message = ex.Message;
-            }
-
-            if (!string.IsNullOrEmpty(message))
-                Log("[!] " + message);
-
-            SendResponse(string.IsNullOrEmpty(message) ? ResponseOk : message);
-        });
-
-        // Nothing will ever run the cheat, so answer here rather than leaving the trainer to sit on
-        // the response channel until it times out.
-        if (!queued)
-        {
-            Log("[!] The dispatcher is not running; the cheat was dropped.");
-            SendResponse("Please restart the game and the trainer.");
         }
     }
 

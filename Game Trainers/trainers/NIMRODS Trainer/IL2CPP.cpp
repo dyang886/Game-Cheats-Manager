@@ -1,6 +1,7 @@
 // IL2CPP.cpp
 // The payload injected into NIMRODS. Each export runs on a thread the trainer starts in the game and
-// answers through SendResponse(): "OK", or the reason it refused.
+// answers through gcm::Serve() (NativePayload.h): "OK", or the reason it refused. A held value that
+// then fails in a frame is reported through gcm::ReportFrameFailure().
 //
 // NIMRODS runs its gameplay on Unity's ECS: health, guns, abilities and stats are components on
 // entities, updated by Burst-compiled systems, not fields on managed objects. So the cheats change
@@ -16,13 +17,12 @@
 #include <atomic>
 #include <climits>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <iostream>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "NativePayload.h"
 #include "il2cpp/il2cpp.h"
 
 using namespace IL2CPP;
@@ -617,16 +617,6 @@ bool InvokeValue(const MethodInfo *method, void *self, void **params, T &out, st
     return true;
 }
 
-/// A failure inside a frame has no caller to answer, so it goes to the debug console, once per
-/// distinct message rather than once per frame.
-void Log(const std::string &error)
-{
-    static std::string last;
-    if (error != last)
-        std::cout << "[!] " << error << "\n";
-    last = error;
-}
-
 /// The default world's EntityManager, fetched again only when the world changes.
 bool Entities(EntityManager &out)
 {
@@ -644,7 +634,7 @@ bool Entities(EntityManager &out)
         EntityManager fetched;
         if (!InvokeValue(g.worldEntityManager, current, nullptr, fetched, error))
         {
-            Log(error);
+            gcm::ReportFrameFailure(error);
             return false;
         }
         world = current;
@@ -669,7 +659,7 @@ TypeIndex TypeIndexOf(Il2CppClass *klass, bool &ok)
     std::string error;
     if (!InvokeValue(g.getTypeIndex, nullptr, params, index, error))
     {
-        Log(error);
+        gcm::ReportFrameFailure(error);
         ok = false;
     }
     return index;
@@ -934,7 +924,7 @@ bool ChangeStats(const MethodInfo *method, int scale, float factor, EntityManage
         std::string error;
         if (!Invoke(method, nullptr, params, error))
         {
-            Log(error);
+            gcm::ReportFrameFailure(error);
             return false;
         }
     }
@@ -979,7 +969,7 @@ void HoldCurrency(int currency)
         void *params[] = {&index};
         if (!Invoke(g.currencyEntity, nullptr, params, error, &entities[currency]) || !entities[currency])
         {
-            Log(error);
+            gcm::ReportFrameFailure(error);
             return;
         }
     }
@@ -987,7 +977,7 @@ void HoldCurrency(int currency)
     int64_t count = 0;
     if (!InvokeValue(g.getCount, entities[currency], nullptr, count, error))
     {
-        Log(error);
+        gcm::ReportFrameFailure(error);
         return;
     }
 
@@ -998,7 +988,7 @@ void HoldCurrency(int currency)
     void *setParams[] = {&value};
     void *fireParams[] = {entities[currency]};
     if (!Invoke(g.setCount, entities[currency], setParams, error) || !Invoke(g.fireUpdate, nullptr, fireParams, error))
-        Log(error);
+        gcm::ReportFrameFailure(error);
 }
 
 typedef CollisionFilter (*GetFilter_t)(void *collider, const MethodInfo *method);
@@ -1056,7 +1046,7 @@ void HoldNoclip(EntityManager &em, Il2CppObject *player, Entity hero)
         if (Invoke(g.setFlyingState, player, params, error))
             g_noclipApplied = false;
         else
-            Log(error);
+            gcm::ReportFrameFailure(error);
     }
 }
 
@@ -1217,7 +1207,7 @@ void Detour_DeployConsole(void *self, void *playerModel, const MethodInfo *metho
     }
     catch (...)
     {
-        Log("Could not note the gun carried to the deploy console.");
+        gcm::ReportFrameFailure("Could not note the gun carried to the deploy console.");
     }
     g_originalDeployConsole(self, playerModel, method);
 }
@@ -1315,7 +1305,7 @@ void Detour_EquipBakedGun(void *self, void *chassis, void *runSaveData, int32_t 
             g_originalEquipBakedGun(self, start.chassis, runSaveData, start.level, start.levelUps, start.picks, method);
             return;
         }
-        Log(error);
+        gcm::ReportFrameFailure(error);
     }
     g_originalEquipBakedGun(self, chassis, runSaveData, gunLevel, levelupTimestamps, savedPicks, method);
 }
@@ -1406,7 +1396,7 @@ void SpendFree(Update_t original, void *self, const MethodInfo *method, Hold &ho
         }
         catch (...)
         {
-            Log("Could not give the hero a free one.");
+            gcm::ReportFrameFailure("Could not give the hero a free one.");
         }
     }
 
@@ -1423,7 +1413,7 @@ void SpendFree(Update_t original, void *self, const MethodInfo *method, Hold &ho
         }
         catch (...)
         {
-            Log("Could not take back an unspent free one.");
+            gcm::ReportFrameFailure("Could not take back an unspent free one.");
         }
     }
 }
@@ -1473,7 +1463,7 @@ void Detour_TimerUpdate(void *self, const MethodInfo *method)
     }
     catch (...)
     {
-        Log("A cheat failed this frame.");
+        gcm::ReportFrameFailure("A cheat failed this frame.");
     }
 }
 
@@ -1557,98 +1547,41 @@ bool EnsureReady(std::string &error)
         return false;
 
     g_ready = true;
-    std::cout << "[+] Ready.\n";
+    gcm::Log() << "[+] Ready.";
     return true;
 }
 } // namespace
 
 // ================================================================================================
-// Talking to the trainer
+// Exports (called by the trainer on remote threads; see NativePayload.h)
 // ================================================================================================
-
-/** Send a string response back to the trainer through shared memory */
-extern "C" __declspec(dllexport) void SendResponse(const char *message)
-{
-    if (!message)
-        return;
-
-    DWORD procId = GetCurrentProcessId();
-    char mappingName[256];
-    char eventName[256];
-
-    snprintf(mappingName, sizeof(mappingName), "IL2CppResponseSharedMemory_%lu", procId);
-    snprintf(eventName, sizeof(eventName), "IL2CppResponseEvent_%lu", procId);
-
-    HANDLE hMapFile = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, mappingName);
-    if (!hMapFile)
-    {
-        std::cerr << "[!] Failed to open shared memory: " << mappingName << "\n";
-        return;
-    }
-
-    LPVOID pBuf = MapViewOfFile(hMapFile, FILE_MAP_ALL_ACCESS, 0, 0, 1024 * 1024);
-    if (!pBuf)
-    {
-        std::cerr << "[!] Failed to map view of file.\n";
-        CloseHandle(hMapFile);
-        return;
-    }
-
-    // [length][data...]
-    size_t msgLen = strlen(message);
-    if (msgLen > 1024 * 1024 - sizeof(size_t))
-        msgLen = 1024 * 1024 - sizeof(size_t);
-
-    memcpy(pBuf, &msgLen, sizeof(size_t));
-    memcpy(static_cast<char *>(pBuf) + sizeof(size_t), message, msgLen);
-
-    HANDLE hEvent = OpenEventA(EVENT_MODIFY_STATE, FALSE, eventName);
-    if (hEvent)
-    {
-        SetEvent(hEvent);
-        CloseHandle(hEvent);
-    }
-    else
-    {
-        std::cerr << "[!] Failed to open response event: " << eventName << "\n";
-    }
-
-    UnmapViewOfFile(pBuf);
-    CloseHandle(hMapFile);
-}
 
 namespace
 {
-/// The shape of every export: copy the arguments before the trainer frees them, make sure the hook
-/// is in, record the request and answer.
-DWORD Answer(LPVOID param, Hold &hold, bool useInt, bool useFloat)
+/// The shape of every export: make sure the hooks are in, then record the request for the frame.
+DWORD Record(LPVOID call, Hold &hold, bool useInt, bool useFloat)
 {
-    CheatArgs args{};
-    if (param)
-        args = *static_cast<const CheatArgs *>(param);
-
-    std::string reply;
-    if (!EnsureReady(reply))
+    return gcm::Serve<CheatArgs>(call, [&](const CheatArgs &args) -> std::string
     {
-        SendResponse(reply.c_str());
-        return 0;
-    }
+        std::string error;
+        if (!EnsureReady(error))
+            return error;
 
-    // The value is stored before the switch, so the next frame never sees the switch with an old one.
-    if (useInt)
-        hold.i = args.i;
-    if (useFloat)
-        hold.f = args.f;
-    hold.on = args.enable != 0;
-    SendResponse("OK");
-    return 1;
+        // The value is stored before the switch, so the next frame never sees the switch with an old one.
+        if (useInt)
+            hold.i = args.i;
+        if (useFloat)
+            hold.f = args.f;
+        hold.on = args.enable != 0;
+        return gcm::kOk;
+    });
 }
 } // namespace
 
-#define HOLD_EXPORT(name, hold, useInt, useFloat)                       \
-    extern "C" __declspec(dllexport) DWORD WINAPI name(LPVOID param)   \
-    {                                                                   \
-        return Answer(param, hold, useInt, useFloat);                   \
+#define HOLD_EXPORT(name, hold, useInt, useFloat)                     \
+    extern "C" __declspec(dllexport) DWORD WINAPI name(LPVOID call)  \
+    {                                                                 \
+        return Record(call, hold, useInt, useFloat);                  \
     }
 
 HOLD_EXPORT(GodMode, g_god, false, false)
@@ -1675,22 +1608,3 @@ HOLD_EXPORT(VisionRangeMultiplier, g_scale[VisionRange], false, true)
 HOLD_EXPORT(CollectionRangeMultiplier, g_scale[CollectionRange], false, true)
 HOLD_EXPORT(XPGainMultiplier, g_scale[XPGain], false, true)
 HOLD_EXPORT(CaptureSpeedMultiplier, g_capture, false, true)
-
-DWORD WINAPI MainThread(HMODULE)
-{
-#ifdef _DEBUG
-    AllocConsole();
-    freopen_s((FILE **)(stdout), "CONOUT$", "w", stdout);
-#endif
-    return 0;
-}
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID)
-{
-    if (ul_reason_for_call == DLL_PROCESS_ATTACH)
-    {
-        DisableThreadLibraryCalls(hModule);
-        CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)MainThread, hModule, 0, nullptr);
-    }
-    return TRUE;
-}

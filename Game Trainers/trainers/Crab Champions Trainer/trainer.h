@@ -2,8 +2,11 @@
 
 #include "UEBase.h"
 
+#include <iostream>
 #include <string>
 
+// Each argument struct mirrors the one of the same name in UE.cpp, which
+// receives it byte for byte as its thread parameter.
 struct ToggleFloatArgument
 {
     int isEnabled;
@@ -23,135 +26,121 @@ struct WeaponAbilityMeleeRankArgument
     int applyToAll;
 };
 
-struct WeaponAbilityMeleeListBuffer
-{
-    char data[8192];
-};
-
-struct RankListBuffer
-{
-    char data[1024];
-};
-
 class Trainer : public UEBase
 {
 public:
     Trainer() : UEBase(L"CrabChampions-Win64-Shipping.exe") {}
     ~Trainer() override = default;
 
-    bool setCrystals(int value)
+    bool setCrystals(int value, std::string &message)
     {
-        return invokeMethod("SetCrystals", value);
+        return invokeCheat("SetCrystals", value, message);
     }
 
-    bool setKeys(int value)
+    bool setKeys(int value, std::string &message)
     {
-        return invokeMethod("SetKeys", value);
+        return invokeCheat("SetKeys", value, message);
     }
 
-    bool setHealth(bool isEnabled, int value)
+    bool setHealth(bool isEnabled, int value, std::string &message)
     {
-        return invokeMethod("SetHealth", ToggleIntArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetHealth", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setMaxHealth(int value)
+    bool setMaxHealth(int value, std::string &message)
     {
-        return invokeMethod("SetMaxHealth", value);
+        return invokeCheat("SetMaxHealth", value, message);
     }
 
-    bool setGodMode(bool isEnabled)
+    bool setGodMode(bool isEnabled, std::string &message)
     {
-        return invokeMethod("SetGodMode", isEnabled ? 1 : 0);
+        return invokeCheat("SetGodMode", isEnabled ? 1 : 0, message);
     }
 
-    bool setMovementSpeedMultiplier(bool isEnabled, float value)
+    bool setMovementSpeedMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetMovementSpeedMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetMovementSpeedMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setWeaponDamageMultiplier(bool isEnabled, float value)
+    bool setWeaponDamageMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetWeaponDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetWeaponDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setAbilityDamageMultiplier(bool isEnabled, float value)
+    bool setAbilityDamageMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetAbilityDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetAbilityDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setMeleeDamageMultiplier(bool isEnabled, float value)
+    bool setMeleeDamageMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetMeleeDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetMeleeDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setCriticalHitChanceMultiplier(bool isEnabled, float value)
+    bool setCriticalHitChanceMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetCriticalHitChanceMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetCriticalHitChanceMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setCriticalHitDamageMultiplier(bool isEnabled, float value)
+    bool setCriticalHitDamageMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetCriticalHitDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetCriticalHitDamageMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setFiringRateMultiplier(bool isEnabled, float value)
+    bool setFiringRateMultiplier(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetFiringRateMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetFiringRateMultiplier", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setReloadTime(bool isEnabled, float value)
+    bool setReloadTime(bool isEnabled, float value, std::string &message)
     {
-        return invokeMethod("SetReloadTime", ToggleFloatArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetReloadTime", ToggleFloatArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setAmmo(bool isEnabled, int value)
+    bool setAmmo(bool isEnabled, int value, std::string &message)
     {
-        return invokeMethod("SetAmmo", ToggleIntArgument{isEnabled ? 1 : 0, value});
+        return invokeCheat("SetAmmo", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    bool setNoAbilityMeleeCooldown(bool isEnabled)
+    bool setNoAbilityMeleeCooldown(bool isEnabled, std::string &message)
     {
-        return invokeMethod("SetNoAbilityMeleeCooldown", isEnabled ? 1 : 0);
+        return invokeCheat("SetNoAbilityMeleeCooldown", isEnabled ? 1 : 0, message);
     }
 
-    std::string getWeaponAbilityMeleeList()
+    /// "<item id>><type>><name>><rank>" per line, for the Weapon / Ability / Melee List.
+    bool getWeaponAbilityMeleeList(std::string &rows, std::string &message)
     {
-        WeaponAbilityMeleeListBuffer buffer{};
-        if (!invokeMethodReadBack("GetWeaponAbilityMeleeList", buffer))
-            return {};
-        return buffer.data;
+        return invokeCheat("GetWeaponAbilityMeleeList", message, &rows);
     }
 
-    std::string getRankList()
+    /// "<rank id>><rank>" per line, for the Rank List.
+    bool getRankList(std::string &rows, std::string &message)
     {
-        RankListBuffer buffer{};
-        if (!invokeMethodReadBack("GetRankList", buffer))
-            return {};
-        return buffer.data;
+        return invokeCheat("GetRankList", message, &rows);
     }
 
-    bool setWeaponAbilityMeleeRank(int itemId, int rank, bool applyToAll)
+    bool setWeaponAbilityMeleeRank(int itemId, int rank, bool applyToAll, std::string &message)
     {
-        return invokeMethod("SetWeaponAbilityMeleeRank", WeaponAbilityMeleeRankArgument{itemId, rank, applyToAll ? 1 : 0});
+        return invokeCheat("SetWeaponAbilityMeleeRank", WeaponAbilityMeleeRankArgument{itemId, rank, applyToAll ? 1 : 0}, message);
     }
 
-    bool unlockAllWeapons()
+    bool unlockAllWeapons(std::string &message)
     {
-        return invokeMethod("UnlockAllWeapons", 0);
+        return invokeCheat("UnlockAllWeapons", message);
     }
 
-    bool unlockAllMelee()
+    bool unlockAllMelee(std::string &message)
     {
-        return invokeMethod("UnlockAllMelee", 0);
+        return invokeCheat("UnlockAllMelee", message);
     }
 
-    bool unlockAllAbilities()
+    bool unlockAllAbilities(std::string &message)
     {
-        return invokeMethod("UnlockAllAbilities", 0);
+        return invokeCheat("UnlockAllAbilities", message);
     }
 
-    bool unlockAllCosmetics()
+    bool unlockAllCosmetics(std::string &message)
     {
-        return invokeMethod("UnlockAllCosmetics", 0);
+        return invokeCheat("UnlockAllCosmetics", message);
     }
 };

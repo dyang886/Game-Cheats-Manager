@@ -1,44 +1,50 @@
-// trainer.h
 #pragma once
 
-#include "TrainerBase.h"
+#include "UEBase.h"
 
-class Trainer : public TrainerBase
+#include <string>
+
+// Mirrors the struct of the same name in UE.cpp, which receives it byte for
+// byte as its thread parameter.
+struct ToggleIntArgument
+{
+    int isEnabled;
+    int value;
+};
+
+class Trainer : public UEBase
 {
 public:
-    Trainer() : TrainerBase(L"WOL2-Win64-Shipping.exe") {} // x64
+    Trainer() : UEBase(L"WOL2-Win64-Shipping.exe") {}
     ~Trainer() override = default;
 
-    // Constants
-    static inline const wchar_t *moduleName = L"WOL2-Win64-Shipping.exe";
-
-    inline bool setHealth(float newVal)
+    bool setHealth(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetHealth", {moduleName, {0x085B21D0, 0x0, 0xBB0, 0x58, 0x310, 0x538, 0x48}}, newVal);
+        return invokeCheat("SetHealth", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    inline bool setMaxHealth(float newVal)
+    bool setMaxHealth(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetMaxHealth", {moduleName, {0x08542310, 0xC0, 0x218, 0x130, 0x310, 0x538, 0x5C}}, newVal);
+        return invokeCheat("SetMaxHealth", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    inline bool setSpeed(float newVal)
+    bool setMovementSpeed(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetSpeed", {moduleName, {0x08542310, 0x60, 0x310, 0x130, 0x3C0, 0xEC}}, newVal);
+        return invokeCheat("SetMovementSpeed", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    inline bool setCoins(float newVal)
+    bool setCoins(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetCoins", {moduleName, {0x085424B0, 0x10, 0x560, 0x18, 0x20, 0x3C0, 0x258}}, newVal);
+        return invokeCheat("SetCoins", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    inline bool setGems(int newVal)
+    bool setGems(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetGems", {moduleName, {0x08542310, 0x180, 0x380, 0x40, 0x70}}, newVal);
+        return invokeCheat("SetGems", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 
-    inline bool setArcaneChromo(int newVal)
+    bool setArcaneChromo(bool isEnabled, int value, std::string &message)
     {
-        return holdValue("SetArcaneChromo", {moduleName, {0x08542310, 0x180, 0x380, 0x40, 0x40}}, newVal);
+        return invokeCheat("SetArcaneChromo", ToggleIntArgument{isEnabled ? 1 : 0, value}, message);
     }
 };

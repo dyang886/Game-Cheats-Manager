@@ -32,15 +32,6 @@ public:
 };
 DUMPER7_ASSERTS_CrabGameStateUI_OnChatTextCommitted;
 
-// Function CrabChampions.CrabGM.DebugGoToIsland
-// 0x0004 (0x0004 - 0x0000)
-struct CrabGM_DebugGoToIsland final
-{
-public:
-	int32                                         IslandToGoTo;                                      // 0x0000(0x0004)(Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-};
-DUMPER7_ASSERTS_CrabGM_DebugGoToIsland;
-
 // Function CrabChampions.CrabGM.OnNavigationGenerationFinished
 // 0x0008 (0x0008 - 0x0000)
 struct CrabGM_OnNavigationGenerationFinished final
@@ -336,20 +327,6 @@ public:
 };
 DUMPER7_ASSERTS_CrabPC_ServerUploadLobbyStats;
 
-// Function CrabChampions.CrabPhysicsActor.OnComponentHit
-// 0x00B0 (0x00B0 - 0x0000)
-struct CrabPhysicsActor_OnComponentHit final
-{
-public:
-	class UPrimitiveComponent*                    HitComponent;                                      // 0x0000(0x0008)(Parm, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	class AActor*                                 OtherActor;                                        // 0x0008(0x0008)(Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	class UPrimitiveComponent*                    OtherComp;                                         // 0x0010(0x0008)(Parm, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	struct FVector                                NormalImpulse;                                     // 0x0018(0x000C)(Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	struct FHitResult                             Hit;                                               // 0x0024(0x0088)(ConstParm, Parm, OutParm, ReferenceParm, IsPlainOldData, NoDestructor, ContainsInstancedReference, NativeAccessSpecifierPublic)
-	uint8                                         Pad_AC[0x4];                                       // 0x00AC(0x0004)(Fixing Struct Size After Last Property [ Dumper-7 ])
-};
-DUMPER7_ASSERTS_CrabPhysicsActor_OnComponentHit;
-
 // Function CrabChampions.CrabPlayerC.ClientPrePortal
 // 0x0008 (0x0008 - 0x0000)
 struct CrabPlayerC_ClientPrePortal final
@@ -639,6 +616,15 @@ public:
 	float                                         Value;                                             // 0x0000(0x0004)(Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 };
 DUMPER7_ASSERTS_CrabSliderUI_OnMainSliderValueChanged;
+
+// Function CrabChampions.CrabSoundMenuUI.OnSliderValueChanged
+// 0x0004 (0x0004 - 0x0000)
+struct CrabSoundMenuUI_OnSliderValueChanged final
+{
+public:
+	float                                         Value;                                             // 0x0000(0x0004)(Parm, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+};
+DUMPER7_ASSERTS_CrabSoundMenuUI_OnSliderValueChanged;
 
 // Function CrabChampions.CrabSpectatorC.ClientInitSpectatorC
 // 0x0008 (0x0008 - 0x0000)

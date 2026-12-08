@@ -13,11 +13,15 @@
         "Failed to activate.": "Failed to activate.",
         "Damage Received Multiplier": "Damage Received Multiplier",
         "Attack Damage Multiplier": "Attack Damage Multiplier",
-        "Apply": "Apply"
+        "Apply": "Apply",
+        "Failed to activate / deactivate.": "Failed to activate / deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "Please enable this in battle first.": "Please enable this in battle first.",
+        "The multiplier must be at least 1.": "The multiplier must be at least 1."
     },
     "zh_CN": {
         "简体中文": "简体中文",
-        "Zao Meng Xi You: Wu Shuang Trainer": "造梦西游：无双 修改器",
+        "Zao Meng Xi You: Wu Shuang Trainer": "《造梦西游：无双》修改器",
         "Process Name:": "CDP 状态:",
         "Process ID:": "端口:",
         "Launch Game": "启动游戏",
@@ -29,6 +33,10 @@
         "Failed to activate.": "激活失败。",
         "Damage Received Multiplier": "受伤倍率",
         "Attack Damage Multiplier": "攻击伤害倍率",
-        "Apply": "应用"
+        "Apply": "应用",
+        "Failed to activate / deactivate.": "激活 / 停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "Please enable this in battle first.": "请先在战斗中启用。",
+        "The multiplier must be at least 1.": "倍率不能小于 1。"
     }
 }

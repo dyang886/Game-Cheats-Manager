@@ -9,10 +9,6 @@ docs/*
 !docs/native_trainer_discovery.md
 *.sln
 MonoBridge.dll
-Mono.dll
-IL2CPP.dll
-UE.dll
-trainers/**/*.ttf
 scripts/maintainer/
 data/user_trainers.json
 data/user_trainers.xlsx

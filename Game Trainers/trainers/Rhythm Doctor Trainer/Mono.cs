@@ -2,77 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using RDLevelEditor;
-using System.Runtime.InteropServices;
 using UnityEngine;
 
-public class MainThreadDispatcher : MonoBehaviour
+public static partial class GCMInjection
 {
-    private static MainThreadDispatcher instance;
-    private readonly Queue<Action> actionQueue = new Queue<Action>();
-
-    private void Awake()
-    {
-        if (instance != null)
-        {
-            Destroy(this);
-            return;
-        }
-
-        instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    private void Update()
-    {
-        while (true)
-        {
-            Action action;
-            lock (actionQueue)
-            {
-                if (actionQueue.Count == 0)
-                    break;
-
-                action = actionQueue.Dequeue();
-            }
-
-            try
-            {
-                action.Invoke();
-            }
-            catch (Exception ex)
-            {
-                GCMInjection.LogException("Queued action failed", ex);
-            }
-        }
-
-        GCMInjection.Tick();
-    }
-
-    public static bool Enqueue(Action action)
-    {
-        if (instance == null)
-            return false;
-
-        lock (instance.actionQueue)
-        {
-            instance.actionQueue.Enqueue(action);
-        }
-
-        return true;
-    }
-}
-
-public static class GCMInjection
-{
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendData(string message);
-
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendResponse(string message);
-
-    /// <summary>Success. Anything else is shown to the user under the trainer's generic line.</summary>
-    private const string ResponseOk = "OK";
-
     // MistakesManager.mistakes has an [Obsolete] no-op setter, so the counters behind it are what the
     // rank steering actually writes.
     private static readonly FieldInfo mistakesP1Field =
@@ -98,63 +31,33 @@ public static class GCMInjection
     private static bool uncountedLevelUseScore;
     private static LevelBase exemptLevel;
 
-    private static void Log(string message)
-    {
-        SendData("[GCMInjection] " + message);
-    }
-
-    public static void LogException(string context, Exception ex)
-    {
-        Log(context + ": " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
-    }
-
-    public static void Initialize()
-    {
-        if (GameObject.Find("GCM MainThreadDispatcher") != null)
-        {
-            Log("Rhythm Doctor injection already initialized.");
-            return;
-        }
-
-        GameObject go = new GameObject("GCM MainThreadDispatcher");
-        go.AddComponent<MainThreadDispatcher>();
-        Log("Initialized Rhythm Doctor injection.");
-    }
-
     /// <summary>Once per frame: where a cheat re-asserts a value the game keeps overwriting.</summary>
-    public static void Tick()
+    static partial void Tick()
     {
-        try
+        scnGame game = scnGame.instance;
+
+        if (infiniteHealthEnabled)
+            HoldNoBossFail(game);
+
+        // scnBase.GoToScene() clears autoplay on every scene change, so the toggle has to hold it.
+        if (autoPlayEnabled)
         {
-            scnGame game = scnGame.instance;
+            if (!DebugSettings.instance.Auto)
+                DebugSettings.instance.Auto = true;
 
-            if (infiniteHealthEnabled)
-                HoldNoBossFail(game);
-
-            // scnBase.GoToScene() clears autoplay on every scene change, so the toggle has to hold it.
-            if (autoPlayEnabled)
-            {
-                if (!DebugSettings.instance.Auto)
-                    DebugSettings.instance.Auto = true;
-
-                HoldNoProgress(game);
-            }
-
-            HoldLevelSpeed(game);
+            HoldNoProgress(game);
         }
-        catch (Exception ex)
-        {
-            Log("Tick failed: " + ex.Message);
-        }
+
+        HoldLevelSpeed(game);
     }
 
     // ============================================================
     // Trainer entry points
     // ============================================================
 
-    public static void ToggleInfiniteHealth(bool enabled)
+    public static string ToggleInfiniteHealth(bool enabled)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             infiniteHealthEnabled = enabled;
             if (!enabled)
@@ -164,9 +67,9 @@ public static class GCMInjection
         });
     }
 
-    public static void ToggleAutoPlay(bool enabled)
+    public static string ToggleAutoPlay(bool enabled)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             autoPlayEnabled = enabled;
             DebugSettings.instance.Auto = enabled;
@@ -181,9 +84,9 @@ public static class GCMInjection
         });
     }
 
-    public static void SetGameSpeedMultiplier(bool enabled, float value)
+    public static string SetGameSpeedMultiplier(bool enabled, float value)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             gameSpeedEnabled = enabled;
             gameSpeed = enabled ? value : 1f;
@@ -196,9 +99,9 @@ public static class GCMInjection
     /// Ends the level through the game's own WinLevel(), after steering the three inputs its rank
     /// calculation reads so that it arrives at the rank the user asked for.
     /// </summary>
-    public static void InstantCompleteLevel(int rank)
+    public static string InstantCompleteLevel(int rank)
     {
-        RunCheat(delegate
+        return RunCheat(delegate
         {
             scnGame game = scnGame.instance;
             if (game == null || game.currentLevel == null)
@@ -397,46 +300,5 @@ public static class GCMInjection
             scnGame.p1HitTimes.Add(0.06f);
         else if (rank < 0)
             scnGame.p1HitTimes.Add(0.1f);
-    }
-
-    // ============================================================
-    // Helpers
-    // ============================================================
-
-    /// <summary>
-    /// Runs a cheat on the main thread and answers the trainer exactly once - null for success, or the
-    /// reason it refused. The trainer blocks on that reply, so every path must answer, unhandled
-    /// exceptions included.
-    /// </summary>
-    private static void RunCheat(Func<string> cheat)
-    {
-        bool queued = MainThreadDispatcher.Enqueue(delegate
-        {
-            string message;
-
-            try
-            {
-                message = cheat.Invoke();
-            }
-            // The trainer shows this verbatim under its generic line, so it carries the exception
-            // type too - "Object reference not set to an instance of an object." alone says little.
-            catch (Exception ex)
-            {
-                LogException("Cheat failed", ex);
-                message = ex.GetType().Name + ": " + ex.Message;
-            }
-
-            if (!string.IsNullOrEmpty(message))
-                Log("[!] " + message);
-
-            SendResponse(string.IsNullOrEmpty(message) ? ResponseOk : message);
-        });
-
-        // Nothing will run the cheat, so answer here rather than let the trainer time out.
-        if (!queued)
-        {
-            Log("[!] The dispatcher is not running; the cheat was dropped.");
-            SendResponse("Please restart the game and the trainer.");
-        }
     }
 }

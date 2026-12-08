@@ -3,210 +3,183 @@ using UnityEngine.Localization.Settings;
 using UnityEngine.Localization;
 using System;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Text;
 
-public class MainThreadDispatcher : MonoBehaviour
+public static partial class GCMInjection
 {
-    private static MainThreadDispatcher instance;
-    private Queue<Action> actionQueue = new Queue<Action>();
+    // Player.IsGodModeEnabled has a private setter.
+    private static readonly PropertyInfo godModeProperty =
+        typeof(Player).GetProperty("IsGodModeEnabled", BindingFlags.Public | BindingFlags.Instance);
 
-    private void Awake()
+    private static readonly FieldInfo freezeTimeField =
+        typeof(TimeController).GetField("_freezeTime", BindingFlags.NonPublic | BindingFlags.Instance);
+
+    // What the user asked for, which Tick() holds whenever a save is being played.
+    private static bool godModeEnabled;
+    private static bool freezeTimeEnabled;
+
+    // The clock Freeze Time stopped, so letting go restarts only that one - not one the game's own
+    // dialogue or finale has stopped.
+    private static TimeController frozenClock;
+
+    /// <summary>The Spawn Item list, as the main thread last read it.</summary>
+    private static readonly Snapshot itemList = new Snapshot();
+
+    /// <summary>Once per frame, on the game's main thread: holds the toggles.</summary>
+    static partial void Tick()
     {
-        if (instance != null)
-        {
-            Destroy(this);
-            return;
-        }
-        instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    private void Update()
-    {
-        lock (actionQueue)
-        {
-            while (actionQueue.Count > 0)
-            {
-                Action action = actionQueue.Dequeue();
-                try
-                {
-                    action.Invoke();
-                }
-                catch (Exception ex)
-                {
-                    GCMInjection.LogException("MainThreadDispatcher.Update action failed", ex);
-                }
-            }
-        }
-    }
-
-    public static void Enqueue(Action action)
-    {
-        if (instance != null)
-        {
-            lock (instance.actionQueue)
-            {
-                instance.actionQueue.Enqueue(action);
-            }
-        }
-        else
-        {
-            GCMInjection.Log("MainThreadDispatcher.Enqueue failed because dispatcher is missing.");
-        }
-    }
-}
-
-public static class GCMInjection
-{
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendData(string message);
-
-    [DllImport("MonoBridge.dll")]
-    private static extern void SendResponse(string message);
-
-    public static void Log(string message)
-    {
-        string formattedMessage = "[GCMInjection] " + message;
-        SendData(formattedMessage);
-    }
-
-    public static void LogException(string message, Exception ex)
-    {
-        Log(message + ": " + ex);
-    }
-
-    private static bool SetBooleanMember(object target, string propertyName, string backingFieldName, bool value)
-    {
-        if (target == null)
-        {
-            return false;
-        }
-
-        Type type = target.GetType();
-        PropertyInfo property = type.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        MethodInfo setter = property != null ? property.GetSetMethod(true) : null;
-        if (setter != null)
-        {
-            setter.Invoke(target, new object[] { value });
-            return true;
-        }
-
-        FieldInfo field = type.GetField(backingFieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        if (field != null)
-        {
-            field.SetValue(target, value);
-            return true;
-        }
-
-        return false;
-    }
-
-    public static void Initialize()
-    {
-        GameObject existing = GameObject.Find("MainThreadDispatcher");
-        if (existing != null)
+        if (!IsSaveLoaded())
         {
             return;
         }
 
-        GameObject go = new GameObject("MainThreadDispatcher");
-        go.AddComponent<MainThreadDispatcher>();
+        if (godModeEnabled)
+        {
+            HoldGodMode(true);
+        }
+
+        if (freezeTimeEnabled)
+        {
+            HoldFrozenTime();
+        }
     }
 
-    public static void SetGodMode(bool enabled)
-    {
-        MainThreadDispatcher.Enqueue(() =>
-        {
-            Player player = GameManager.Instance != null ? GameManager.Instance.Player : null;
-            if (player == null)
-            {
-                Log("SetGodMode failed: player is unavailable.");
-                return;
-            }
+    // ============================================================
+    // Trainer entry points
+    // ============================================================
 
-            bool setGod = SetBooleanMember(player, "IsGodModeEnabled", "<IsGodModeEnabled>k__BackingField", enabled);
-            bool setImmune = SetBooleanMember(player, "IsImmuneModeEnabled", "<IsImmuneModeEnabled>k__BackingField", enabled);
-            if (!setGod || !setImmune)
-            {
-                Log("SetGodMode failed: player god/immune fields were not found.");
-            }
+    public static string SetGodMode(bool enabled)
+    {
+        return RunCheat(() =>
+        {
+            godModeEnabled = enabled;
+            return IsSaveLoaded() ? HoldGodMode(enabled) : null;
         });
     }
 
-    public static void SpawnItem(int index)
+    public static string SpawnItem(int index)
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
-            int i = 0;
-            foreach (ItemData itemData in GameManager.Instance.ItemManager.allItems)
+            if (!IsSaveLoaded())
             {
-                if (i == index)
-                {
-                    SpatialItemInstance spatialItemInstance = GameManager.Instance.ItemManager.CreateItem<SpatialItemInstance>(itemData);
-                    Vector3Int position;
-                    if (GameManager.Instance.SaveData.Inventory.FindPositionForObject(spatialItemInstance.GetItemData<SpatialItemData>(), out position, 0, false))
-                    {
-                        GameManager.Instance.ItemManager.AddObjectToInventory(spatialItemInstance, position, true);
-                    }
-                }
-                i++;
+                return "Please load a save first.";
             }
+
+            List<ItemData> allItems = GameManager.Instance.ItemManager.allItems;
+            if (index < 0 || index >= allItems.Count)
+            {
+                return "Pick an item from the list.";
+            }
+
+            // Messages and other items that take no room in the hold are NonSpatialItemData, for which
+            // CreateItem<SpatialItemInstance>() has no instance to give.
+            SpatialItemInstance spatialItemInstance = GameManager.Instance.ItemManager.CreateItem<SpatialItemInstance>(allItems[index]);
+            if (spatialItemInstance == null)
+            {
+                return "This item cannot be spawned.";
+            }
+
+            Vector3Int position;
+            if (!GameManager.Instance.SaveData.Inventory.FindPositionForObject(spatialItemInstance.GetItemData<SpatialItemData>(), out position, 0, false))
+            {
+                return "There is no room in the cargo hold.";
+            }
+
+            GameManager.Instance.ItemManager.AddObjectToInventory(spatialItemInstance, position, true);
+            return null;
         });
     }
 
-    public static void AddFunds(float amount)
+    public static string AddFunds(float amount)
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
+            if (!IsSaveLoaded())
+            {
+                return "Please load a save first.";
+            }
+
             decimal decimalAmount = new decimal(amount);
             GameManager.Instance.AddFunds(decimalAmount);
+            return null;
         });
     }
 
-    public static void RepairAll()
+    public static string RepairAll()
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
+            if (!IsSaveLoaded())
+            {
+                return "Please load a save first.";
+            }
+
             GameManager.Instance.ItemManager.RepairAllItemDurability();
             GameManager.Instance.ItemManager.RepairHullDamage(true);
+            return null;
         });
     }
 
-    public static void RestockAll()
+    public static string RestockAll()
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
+            if (!IsSaveLoaded())
+            {
+                return "Please load a save first.";
+            }
+
             HarvestPOI[] POIs = UnityEngine.Object.FindObjectsOfType<HarvestPOI>();
             foreach (HarvestPOI harvest in POIs)
             {
                 harvest.AddStock(harvest.MaxStock, true);
             }
+            return null;
         });
     }
 
-    public static void ClearWeather()
+    public static string ClearWeather()
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
+            if (!IsSaveLoaded())
+            {
+                return "Please load a save first.";
+            }
+
             WeatherController weather = GameManager.Instance.WeatherController;
             weather.ChangeWeather("clear");
+            return null;
         });
     }
 
-    public static void FreezeTime(int freeze)
+    public static string FreezeTime(int freeze)
     {
         bool enabled = freeze != 0;
-        MainThreadDispatcher.Enqueue(() =>
+        return RunCheat(() =>
         {
-            GameManager.Instance.Time.ToggleFreezeTime(enabled);
+            freezeTimeEnabled = enabled;
+            if (enabled)
+            {
+                if (IsSaveLoaded())
+                {
+                    HoldFrozenTime();
+                }
+            }
+            else
+            {
+                ReleaseFrozenTime();
+            }
+            return null;
         });
     }
 
-    public static void GetItemList()
+    /// <summary>The Spawn Item list: one row per item, "index>name", named in the game's current language.</summary>
+    public static string GetItemList()
     {
-        MainThreadDispatcher.Enqueue(() =>
+        return ReadFromGame(itemList, () =>
         {
             StringBuilder sb = new StringBuilder();
             int i = 0;
@@ -216,7 +189,80 @@ public static class GCMInjection
                 sb.AppendLine(i.ToString() + ">" + localizedString);
                 i++;
             }
-            SendResponse(sb.ToString());
+            return sb.ToString();
         });
+    }
+
+    // ============================================================
+    // Cheats
+    // ============================================================
+
+    /// <summary>
+    /// The game's own debug switches: IsGodModeEnabled is what Player.Die() and the damage-threshold
+    /// check both give way to, and IsImmuneModeEnabled is what keeps GridManager from putting damage
+    /// on the cargo grid at all. Both live on the player's boat, which every save load builds anew,
+    /// and the teleport ability switches immune mode off when it lands - so Tick() holds them. Null,
+    /// or why they could not be set.
+    /// </summary>
+    private static string HoldGodMode(bool enabled)
+    {
+        Player player = GameManager.Instance.Player;
+        if (player.IsGodModeEnabled != enabled)
+        {
+            MethodInfo setter = (godModeProperty != null) ? godModeProperty.GetSetMethod(true) : null;
+            if (setter == null)
+            {
+                return "Player.IsGodModeEnabled was not found.";
+            }
+            setter.Invoke(player, new object[] { enabled });
+        }
+
+        if (player.IsImmuneModeEnabled != enabled)
+        {
+            player.IsImmuneModeEnabled = enabled;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// TimeController's own freeze switch, which zeroes the time the clock advances each frame. Every
+    /// save load brings a new TimeController, and the game's dialogue can switch it back off, so
+    /// Tick() holds it. A clock the game has stopped itself - its dialogue and its finale both do -
+    /// is left as it is, and only taken over once the game lets it run again.
+    /// </summary>
+    private static void HoldFrozenTime()
+    {
+        TimeController clock = GameManager.Instance.Time;
+        if (clock != null && !IsFrozen(clock))
+        {
+            clock.ToggleFreezeTime(true);
+            frozenClock = clock;
+        }
+    }
+
+    /// <summary>TimeController._freezeTime, which the game only ever sets.</summary>
+    private static bool IsFrozen(TimeController clock)
+    {
+        return freezeTimeField != null && (bool)freezeTimeField.GetValue(clock);
+    }
+
+    private static void ReleaseFrozenTime()
+    {
+        if (frozenClock != null && IsSaveLoaded() && GameManager.Instance.Time == frozenClock)
+        {
+            frozenClock.ToggleFreezeTime(false);
+        }
+        frozenClock = null;
+    }
+
+    /// <summary>
+    /// Whether a save is being played. The player's boat is what says so: Player.Awake() registers
+    /// it with the GameManager and its OnDisable() clears it again, so it is there only in the game
+    /// scene. SaveData is no guide - the last save stays in memory after quitting to the title
+    /// screen, where a cheat would quietly change a save that is no longer being played.
+    /// </summary>
+    private static bool IsSaveLoaded()
+    {
+        return GameManager.Instance != null && GameManager.Instance.Player != null;
     }
 }

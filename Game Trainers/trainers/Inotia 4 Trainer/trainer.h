@@ -76,13 +76,15 @@ public:
             return false;
         }
 
-        bool allPatched = true;
+        size_t failed = 0;
         for (size_t i = 1; i + sizeof(locked) <= buffer.size(); i++)
         {
-            if (std::memcmp(&buffer[i], locked, sizeof(locked)) == 0)
-                allPatched = writeMemory<BYTE>(startAddr + i - 1, 92) && allPatched;
+            if (std::memcmp(&buffer[i], locked, sizeof(locked)) == 0 && !writeMemory<BYTE>(startAddr + i - 1, 92))
+                failed++;
         }
-        return allPatched;
+        if (failed)
+            std::cerr << "[!] Could not unlock " << failed << " of the mercenary slots at 0x" << std::hex << startAddr << std::dec << ".\n";
+        return failed == 0;
     }
 
 private:

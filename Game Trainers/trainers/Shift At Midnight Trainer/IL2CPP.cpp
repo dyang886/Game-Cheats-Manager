@@ -1,21 +1,22 @@
 // IL2CPP.cpp
 // The payload injected into Shift At Midnight. Each export runs on a thread the trainer starts in the
-// game and answers through SendResponse(): "OK", "OK:<reading>" for a read, or the reason it refused.
+// game and answers through gcm::Serve() (NativePayload.h): "OK", "OK:<reading>" for a read, or the
+// reason it refused.
 //
 // None of those threads touch the game. A held value is recorded and applied every frame from a hook
-// on FusionNetworkManager.Update, which lives for the whole session, menus included. A one-off action
-// is queued for that same frame and its outcome waited for. Game methods are called through
-// il2cpp_runtime_invoke, so a managed exception comes back as text rather than unwinding through here.
+// on FusionNetworkManager.Update, which lives for the whole session, menus included; one that fails
+// there is reported through gcm::ReportFrameFailure(). A one-off action runs on that same frame
+// through gcm::RunCheat(). Game methods are called through il2cpp_runtime_invoke, so a managed
+// exception comes back as text rather than unwinding through here.
 #pragma warning(disable : 4996)
 
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <iostream>
 #include <mutex>
 #include <string>
 
+#include "NativePayload.h"
 #include "il2cpp/il2cpp.h"
 
 using namespace IL2CPP;
@@ -47,9 +48,6 @@ constexpr int kSmgMagazine = 30;
 
 /// ShelfManager.InitObjectQueue counts a product slot as full at this many.
 constexpr int kProductsPerSlot = 4;
-
-/// A predicted refusal, so a translations.json key.
-const char *kGameNotRunning = "The game is not responding. Switch back to the game and try again.";
 
 // ================================================================================================
 // What the cheats read and write, resolved by name once
@@ -397,16 +395,6 @@ bool FindAll(Il2CppObject *type, Il2CppArray *&found, std::string &error)
     return true;
 }
 
-/// A failure inside a frame has no caller to answer, so it goes to the debug console, once per
-/// distinct message rather than once per frame.
-void Log(const std::string &error)
-{
-    static std::string last;
-    if (error != last)
-        std::cout << "[!] " << error << "\n";
-    last = error;
-}
-
 // ================================================================================================
 // What the trainer asked for. Written by the export threads, read by the game's main thread.
 // ================================================================================================
@@ -456,7 +444,7 @@ void HoldHealth(void *player)
     void *params[] = {&value};
     std::string error;
     if (!Invoke(g.setHealth, player, params, error))
-        Log(error);
+        gcm::ReportFrameFailure(error);
 }
 
 void HoldSpeed(void *fps)
@@ -482,7 +470,7 @@ void ShowRounds(Il2CppArray *icons, int rounds)
         bool active = i < rounds;
         void *params[] = {&active};
         if (!Invoke(g.setActive, icon, params, error))
-            Log(error);
+            gcm::ReportFrameFailure(error);
     }
 }
 
@@ -557,7 +545,7 @@ void HoldSaveCount(Hold &hold, int field, FieldInfo *owner, const MethodInfo *rp
         void *params[] = {&value};
         std::string error;
         if (!Invoke(rpc, self, params, error))
-            Log(error);
+            gcm::ReportFrameFailure(error);
     }
     At<int>(save, field) = value;
 }
@@ -593,7 +581,7 @@ void HoldPersonalFunds()
     void *params[] = {&value};
     std::string error;
     if (!Invoke(g.setPersonalFunds, nullptr, params, error))
-        Log(error);
+        gcm::ReportFrameFailure(error);
 }
 
 /// SaveManager.money is what the shop computer shows as its balance and spends from.
@@ -612,7 +600,7 @@ void HoldBalance()
     {
         std::string error;
         if (!Invoke(g.loadTotalBalance, shop, nullptr, error))
-            Log(error);
+            gcm::ReportFrameFailure(error);
     }
 }
 
@@ -644,7 +632,7 @@ int CarCustomer()
     std::string error;
     if (!FindAll(g.carType, cars, error))
     {
-        Log(error);
+        gcm::ReportFrameFailure(error);
         return NoCustomer;
     }
 
@@ -681,7 +669,7 @@ void PublishCustomers()
 }
 
 // ================================================================================================
-// One-off actions, run on the next frame while the export waits
+// One-off actions, run on the main thread through gcm::RunCheat()
 // ================================================================================================
 
 /// Rpc_CMD_AddItem is what stocking a product by hand calls. Every active shelf is found directly
@@ -796,79 +784,6 @@ std::string DoCleanLimbs()
     return cleaned > 0 ? "OK" : "There are no limbs to clean.";
 }
 
-enum class Action
-{
-    Restock,
-    CleanFloorMesses,
-    CleanLimbs,
-};
-
-enum ActionState
-{
-    Idle,
-    Pending,
-    Running,
-    Done,
-};
-
-std::mutex g_actionLock; // one export waits on the main thread at a time
-std::atomic<int> g_actionState{Idle};
-Action g_action = Action::Restock;
-std::string g_actionResult;
-HANDLE g_actionDone = nullptr;
-
-std::string Perform(Action action)
-{
-    switch (action)
-    {
-    case Action::Restock:
-        return DoRestock();
-    case Action::CleanFloorMesses:
-        return DoCleanFloorMesses();
-    case Action::CleanLimbs:
-        return DoCleanLimbs();
-    }
-    return "Unknown action.";
-}
-
-/// Called from the frame hook: runs a queued action, if there is one.
-void RunPendingAction()
-{
-    int pending = Pending;
-    if (!g_actionState.compare_exchange_strong(pending, Running))
-        return;
-
-    g_actionResult = Perform(g_action);
-    g_actionState = Done;
-    SetEvent(g_actionDone);
-}
-
-/// Queues the action for the next frame and waits for its result. A game that has stopped running
-/// frames - one left in the background with Run In Background off - never takes it, so after a few
-/// seconds the request is withdrawn and refused, rather than firing later out of nowhere.
-std::string RunOnMainThread(Action action)
-{
-    std::lock_guard<std::mutex> lock(g_actionLock);
-
-    ResetEvent(g_actionDone);
-    g_action = action;
-    g_actionState = Pending;
-
-    if (WaitForSingleObject(g_actionDone, 4000) != WAIT_OBJECT_0)
-    {
-        int pending = Pending;
-        if (g_actionState.compare_exchange_strong(pending, Idle))
-            return kGameNotRunning;
-
-        // The frame took it as the wait ran out, so it is running now and will finish.
-        WaitForSingleObject(g_actionDone, INFINITE);
-    }
-
-    std::string result = g_actionResult;
-    g_actionState = Idle;
-    return result;
-}
-
 // ================================================================================================
 // Hooks
 // ================================================================================================
@@ -897,7 +812,7 @@ void Detour_NetworkUpdate(void *self, const MethodInfo *method)
     HoldPersonalFunds();
     HoldBalance();
     PublishCustomers();
-    RunPendingAction();
+    gcm::RunQueued();
 }
 
 /// With Set Health on, a hit on the local player still lands - the enemy attacks, the flinch plays -
@@ -958,14 +873,6 @@ bool EnsureReady(std::string &error)
     if (!resolved)
         return false;
 
-    if (!g_actionDone)
-        g_actionDone = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-    if (!g_actionDone)
-    {
-        error = "Failed to create the action event.";
-        return false;
-    }
-
     const MH_STATUS status = MH_Initialize();
     if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
     {
@@ -981,87 +888,28 @@ bool EnsureReady(std::string &error)
         return false;
 
     g_ready = true;
-    std::cout << "[+] Ready.\n";
+    gcm::Log() << "[+] Ready.";
     return true;
 }
 } // namespace
 
 // ================================================================================================
-// Talking to the trainer
+// Exports (called by the trainer on remote threads; see NativePayload.h)
 // ================================================================================================
-
-/** Send a string response back to the trainer through shared memory */
-extern "C" __declspec(dllexport) void SendResponse(const char *message)
-{
-    if (!message)
-        return;
-
-    DWORD procId = GetCurrentProcessId();
-    char mappingName[256];
-    char eventName[256];
-
-    snprintf(mappingName, sizeof(mappingName), "IL2CppResponseSharedMemory_%lu", procId);
-    snprintf(eventName, sizeof(eventName), "IL2CppResponseEvent_%lu", procId);
-
-    HANDLE hMapFile = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, mappingName);
-    if (!hMapFile)
-    {
-        std::cerr << "[!] Failed to open shared memory: " << mappingName << "\n";
-        return;
-    }
-
-    LPVOID pBuf = MapViewOfFile(hMapFile, FILE_MAP_ALL_ACCESS, 0, 0, 1024 * 1024);
-    if (!pBuf)
-    {
-        std::cerr << "[!] Failed to map view of file.\n";
-        CloseHandle(hMapFile);
-        return;
-    }
-
-    // [length][data...]
-    size_t msgLen = strlen(message);
-    if (msgLen > 1024 * 1024 - sizeof(size_t))
-        msgLen = 1024 * 1024 - sizeof(size_t);
-
-    memcpy(pBuf, &msgLen, sizeof(size_t));
-    memcpy(static_cast<char *>(pBuf) + sizeof(size_t), message, msgLen);
-
-    HANDLE hEvent = OpenEventA(EVENT_MODIFY_STATE, FALSE, eventName);
-    if (hEvent)
-    {
-        SetEvent(hEvent);
-        CloseHandle(hEvent);
-    }
-    else
-    {
-        std::cerr << "[!] Failed to open response event: " << eventName << "\n";
-    }
-
-    UnmapViewOfFile(pBuf);
-    CloseHandle(hMapFile);
-}
 
 namespace
 {
-/// The shape of every export: copy the arguments before the trainer frees them, make sure the hooks
-/// are in, then answer with what body says.
+/// The shape of every export: make sure the hooks are in, then answer with what body says.
 template <class Body>
-DWORD Answer(LPVOID param, Body body)
+DWORD Answer(LPVOID call, Body body)
 {
-    CheatArgs args{};
-    if (param)
-        args = *static_cast<const CheatArgs *>(param);
-
-    std::string reply;
-    if (!EnsureReady(reply))
+    return gcm::Serve<CheatArgs>(call, [&](const CheatArgs &args) -> std::string
     {
-        SendResponse(reply.c_str());
-        return 0;
-    }
-
-    reply = body(args);
-    SendResponse(reply.c_str());
-    return 1;
+        std::string error;
+        if (!EnsureReady(error))
+            return error;
+        return body(args);
+    });
 }
 
 /// A held value takes effect on the next frame; the value is stored before the switch, so that frame
@@ -1071,91 +919,72 @@ std::string Set(Hold &hold, const CheatArgs &args, int i, float f)
     hold.i = i;
     hold.f = f;
     hold.on = args.enable != 0;
-    return "OK";
+    return gcm::kOk;
 }
 } // namespace
 
-extern "C" __declspec(dllexport) DWORD WINAPI InfiniteStamina(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI InfiniteStamina(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_stamina, a, 0, 0.0f); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_stamina, a, 0, 0.0f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetHealth(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetHealth(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_health, a, a.i, static_cast<float>(a.i)); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_health, a, a.i, static_cast<float>(a.i)); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetTokens(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetTokens(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_tokens, a, a.i, 0.0f); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_tokens, a, a.i, 0.0f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetShopRefreshes(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetShopRefreshes(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_refreshes, a, a.i, 0.0f); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_refreshes, a, a.i, 0.0f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetPersonalFunds(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetPersonalFunds(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_funds, a, a.i, 0.0f); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_funds, a, a.i, 0.0f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetStoreBalance(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetStoreBalance(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_balance, a, a.i, static_cast<float>(a.i)); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_balance, a, a.i, static_cast<float>(a.i)); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetAmmo(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetAmmo(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a) { return Set(g_ammo, a, a.i, 0.0f); });
+    return Answer(call, [](const CheatArgs &a) { return Set(g_ammo, a, a.i, 0.0f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI SetMovementSpeed(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI SetMovementSpeed(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &a)
+    return Answer(call, [](const CheatArgs &a)
                   {
                       if (!a.enable)
                           g_speedRestore = true;
                       return Set(g_speed, a, 0, a.f); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI InstantRestock(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI InstantRestock(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &) { return RunOnMainThread(Action::Restock); });
+    return Answer(call, [](const CheatArgs &) { return gcm::RunCheat(DoRestock); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI CleanFloorMesses(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI CleanFloorMesses(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &) { return RunOnMainThread(Action::CleanFloorMesses); });
+    return Answer(call, [](const CheatArgs &) { return gcm::RunCheat(DoCleanFloorMesses); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI CleanLimbs(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI CleanLimbs(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &) { return RunOnMainThread(Action::CleanLimbs); });
+    return Answer(call, [](const CheatArgs &) { return gcm::RunCheat(DoCleanLimbs); });
 }
 
 /// "OK:<counter>,<car>", from what the main thread last published, so a read never waits on the game.
-extern "C" __declspec(dllexport) DWORD WINAPI ReadCustomers(LPVOID param)
+extern "C" __declspec(dllexport) DWORD WINAPI ReadCustomers(LPVOID call)
 {
-    return Answer(param, [](const CheatArgs &)
+    return Answer(call, [](const CheatArgs &)
                   { return "OK:" + std::to_string(g_counterCustomer.load()) + "," + std::to_string(g_carCustomer.load()); });
-}
-
-DWORD WINAPI MainThread(HMODULE)
-{
-#ifdef _DEBUG
-    AllocConsole();
-    freopen_s((FILE **)(stdout), "CONOUT$", "w", stdout);
-#endif
-    return 0;
-}
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID)
-{
-    if (ul_reason_for_call == DLL_PROCESS_ATTACH)
-    {
-        DisableThreadLibraryCalls(hModule);
-        CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)MainThread, hModule, 0, nullptr);
-    }
-    return TRUE;
 }

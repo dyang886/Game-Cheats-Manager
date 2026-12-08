@@ -1,6 +1,7 @@
 LIBRARY MonoBridge
 EXPORTS
-    GetFunctionPointersThread
     LoadAssemblyThread
     InvokeMethodThread
-    SendData
+    WriteLog
+    WriteFailure
+    CallOrigin

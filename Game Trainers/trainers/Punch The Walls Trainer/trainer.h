@@ -7,9 +7,7 @@ class Trainer : public MonoBase
 {
 public:
     Trainer() : MonoBase(L"PunchTheWalls.exe") {} // x64
-    virtual ~Trainer() {}
-
-    static inline const wchar_t *moduleName = L"mono-2.0-bdwgc.dll";
+    ~Trainer() override = default;
 
     /// Held every frame while a save is loaded, so the shredder's income and shop spending both land
     /// back on the number in the box.
@@ -40,7 +38,7 @@ public:
     /// Empties the tank. Refuses outside a loaded save rather than waiting to clear the next one.
     bool clearVacuum(std::string &message)
     {
-        return invokeCheat("ClearVacuum", {}, message);
+        return invokeCheat("ClearVacuum", message);
     }
 
     /// Breaking a wall releases no cubes; the ones already lying around stay.
@@ -60,22 +58,5 @@ public:
     bool setShredderPayoutsMultiplier(bool enable, float value, std::string &message)
     {
         return invokeCheat("SetShredderPayoutsMultiplier", {enable, value}, message);
-    }
-
-private:
-    /// Every cheat answers with "OK" or the reason it refused, which the caller passes on as-is.
-    bool invokeCheat(const std::string &methodName, const std::vector<Param> &params, std::string &message)
-    {
-        message.clear();
-
-        if (!initializeDllInjection())
-            return false;
-
-        const std::string response = invokeMethodReturn("", "GCMInjection", methodName, params);
-        if (response == "OK")
-            return true;
-
-        message = response;
-        return false;
     }
 };

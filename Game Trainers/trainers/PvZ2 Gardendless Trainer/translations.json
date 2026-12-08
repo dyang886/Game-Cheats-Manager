@@ -25,11 +25,21 @@
         "Add World Keys": "Add World Keys",
         "Please run the game first.": "Game not connected via CDP. Launch the game using the trainer.",
         "Failed to activate.": "Failed to activate.",
-        "Apply": "Apply"
+        "Apply": "Apply",
+        "Failed to activate / deactivate.": "Failed to activate / deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "Please use this in a level.": "Please use this in a level.",
+        "Please start the level first.": "Please start the level first.",
+        "Please use this on the plant selection screen.": "Please use this on the plant selection screen.",
+        "This level uses a fixed set of plants.": "This level uses a fixed set of plants.",
+        "Invalid amount.": "Invalid amount.",
+        "Please use this in the Zen Garden.": "Please use this in the Zen Garden.",
+        "No plants obtained yet.": "No plants obtained yet.",
+        "Please wait until the game has loaded.": "Please wait until the game has loaded."
     },
     "zh_CN": {
         "简体中文": "简体中文",
-        "PvZ2 Gardendless Trainer": "PvZ2 Gardendless 修改器",
+        "PvZ2 Gardendless Trainer": "《PvZ2 Gardendless》修改器",
         "Process Name:": "CDP 状态:",
         "Process ID:": "端口:",
         "Game Path:": "游戏路径:",
@@ -53,6 +63,16 @@
         "Add World Keys": "添加世界钥匙",
         "Please run the game first.": "游戏未通过CDP连接。请使用修改器启动游戏。",
         "Failed to activate.": "激活失败。",
-        "Apply": "应用"
+        "Apply": "应用",
+        "Failed to activate / deactivate.": "激活 / 停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "Please use this in a level.": "请在关卡中使用。",
+        "Please start the level first.": "请先开始关卡。",
+        "Please use this on the plant selection screen.": "请在植物选择界面使用。",
+        "This level uses a fixed set of plants.": "本关的植物是固定的。",
+        "Invalid amount.": "数量无效。",
+        "Please use this in the Zen Garden.": "请在禅境花园中使用。",
+        "No plants obtained yet.": "尚未获得任何植物。",
+        "Please wait until the game has loaded.": "请等待游戏加载完成。"
     }
 }

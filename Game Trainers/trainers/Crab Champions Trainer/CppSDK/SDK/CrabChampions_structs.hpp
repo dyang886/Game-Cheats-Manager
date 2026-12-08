@@ -36,6 +36,16 @@ enum class ECrabBossPhase : uint8
 	ECrabBossPhase_MAX                       = 3,
 };
 
+// Enum CrabChampions.ECrabChestOpenState
+// NumValues: 0x0004
+enum class ECrabChestOpenState : uint8
+{
+	NotOpen                                  = 0,
+	Open                                     = 1,
+	LuckyLockOpen                            = 2,
+	ECrabChestOpenState_MAX                  = 3,
+};
+
 // Enum CrabChampions.ECrabCrystalDropType
 // NumValues: 0x000A
 enum class ECrabCrystalDropType : uint8
@@ -77,13 +87,14 @@ enum class ECrabEQCType : uint8
 };
 
 // Enum CrabChampions.ECrabHarvestAreaType
-// NumValues: 0x0004
+// NumValues: 0x0005
 enum class ECrabHarvestAreaType : uint8
 {
 	None                                     = 0,
 	Crystal                                  = 1,
-	Revival                                  = 2,
-	ECrabHarvestAreaType_MAX                 = 3,
+	Loot                                     = 2,
+	Revival                                  = 3,
+	ECrabHarvestAreaType_MAX                 = 4,
 };
 
 // Enum CrabChampions.ECrabConfirmationPromptType
@@ -95,6 +106,16 @@ enum class ECrabConfirmationPromptType : uint8
 	BringPartyMembersToLobby                 = 2,
 	QuitToDesktop                            = 3,
 	ECrabConfirmationPromptType_MAX          = 4,
+};
+
+// Enum CrabChampions.ECrabInventorySlotState
+// NumValues: 0x0004
+enum class ECrabInventorySlotState : uint8
+{
+	Unlocked                                 = 0,
+	LockedAndPurchasable                     = 1,
+	LockedAndNotPurchasable                  = 2,
+	ECrabInventorySlotState_MAX              = 3,
 };
 
 // Enum CrabChampions.ECrabInputDir
@@ -155,7 +176,7 @@ enum class ECrabTargetType : uint8
 };
 
 // Enum CrabChampions.ECrabEnemyBuff
-// NumValues: 0x000B
+// NumValues: 0x000C
 enum class ECrabEnemyBuff : uint8
 {
 	None                                     = 0,
@@ -167,8 +188,9 @@ enum class ECrabEnemyBuff : uint8
 	Angered                                  = 6,
 	Frenzied                                 = 7,
 	Speedy                                   = 8,
-	Last                                     = 9,
-	ECrabEnemyBuff_MAX                       = 10,
+	Jumpy                                    = 9,
+	Last                                     = 10,
+	ECrabEnemyBuff_MAX                       = 11,
 };
 
 // Enum CrabChampions.ECrabEnemyMovementType
@@ -221,20 +243,26 @@ enum class ECrabGauntletType : uint8
 };
 
 // Enum CrabChampions.ECrabBlessing
-// NumValues: 0x0007
+// NumValues: 0x000D
 enum class ECrabBlessing : uint8
 {
 	None                                     = 0,
 	Flawless                                 = 1,
 	Rush                                     = 2,
-	KnivesOut                                = 3,
-	Harvest                                  = 4,
-	Last                                     = 5,
-	ECrabBlessing_MAX                        = 6,
+	Bountiful                                = 3,
+	Gilded                                   = 4,
+	Forged                                   = 5,
+	DeathWish                                = 6,
+	Harvest                                  = 7,
+	FuseTotems                               = 8,
+	Crystallized                             = 9,
+	Glasshouse                               = 10,
+	Last                                     = 11,
+	ECrabBlessing_MAX                        = 12,
 };
 
 // Enum CrabChampions.ECrabChallengeModifier
-// NumValues: 0x001B
+// NumValues: 0x001D
 enum class ECrabChallengeModifier : uint8
 {
 	None                                     = 0,
@@ -249,21 +277,23 @@ enum class ECrabChallengeModifier : uint8
 	SpikeStrikes                             = 9,
 	TwinnedEnemies                           = 10,
 	ThickSkin                                = 11,
-	SpeedyEnemies                            = 12,
-	JumpyEnemies                             = 13,
-	IcyEnemies                               = 14,
-	FieryEnemies                             = 15,
-	PoisonousEnemies                         = 16,
-	ExplosiveEnemies                         = 17,
-	StarfishParty                            = 18,
-	BarrelRain                               = 19,
-	LandmineRain                             = 20,
-	MeteorShower                             = 21,
-	FreezingGround                           = 22,
-	BurningGround                            = 23,
-	HeavyCrab                                = 24,
-	Last                                     = 25,
-	ECrabChallengeModifier_MAX               = 26,
+	BuffedEnemies                            = 12,
+	SpeedyEnemies                            = 13,
+	JumpyEnemies                             = 14,
+	IcyEnemies                               = 15,
+	FieryEnemies                             = 16,
+	PoisonousEnemies                         = 17,
+	ExplosiveEnemies                         = 18,
+	ImmortalSnails                           = 19,
+	StarfishParty                            = 20,
+	BarrelRain                               = 21,
+	LandmineRain                             = 22,
+	MeteorShower                             = 23,
+	FreezingGround                           = 24,
+	BurningGround                            = 25,
+	HeavyCrab                                = 26,
+	Last                                     = 27,
+	ECrabChallengeModifier_MAX               = 28,
 };
 
 // Enum CrabChampions.ECrabContractType
@@ -307,41 +337,28 @@ enum class ECrabIslandType : uint8
 };
 
 // Enum CrabChampions.ECrabDifficultyModifier
-// NumValues: 0x0020
+// NumValues: 0x0013
 enum class ECrabDifficultyModifier : uint8
 {
-	Relaxed                                  = 0,
-	Ironclad                                 = 1,
-	StartingGift                             = 2,
-	DiscountedShops                          = 3,
-	LootGoblin                               = 4,
-	Lucky                                    = 5,
-	UltraLuck                                = 6,
-	LastGreenModifier                        = 7,
-	Nightmare                                = 8,
-	LockedSlots                              = 9,
-	BuffedEnemies                            = 10,
-	TripleChallenge                          = 11,
-	AmbushingElites                          = 12,
+	Nightmare                                = 0,
+	UltraChaos                               = 1,
+	AmbushingElites                          = 2,
+	BuffedEnemies                            = 3,
+	LockedSlots                              = 4,
+	UnfairBosses                             = 5,
+	NoSafetyNet                              = 6,
+	SlowRecovery                             = 7,
+	LastRedModifier                          = 8,
+	ImpossibleModeI                          = 9,
+	ImpossibleModeII                         = 10,
+	ImpossibleModeIII                        = 11,
+	WanderingElites                          = 12,
 	EternalPunishment                        = 13,
-	UnfairBosses                             = 14,
-	NoSafetyNet                              = 15,
-	UltraChaos                               = 16,
-	WanderingElites                          = 17,
-	SlowRecovery                             = 18,
-	AthleticEnemies                          = 19,
-	ImmortalSnail                            = 20,
-	LastRedModifier                          = 21,
-	ImpossibleModeI                          = 22,
-	ImpossibleModeII                         = 23,
-	ImpossibleModeIII                        = 24,
-	ImpossibleModeIV                         = 25,
-	Countdown                                = 26,
-	ManualCollection                         = 27,
-	HandleWithCare                           = 28,
-	RandomLoadout                            = 29,
-	LastFlexModifier                         = 30,
-	ECrabDifficultyModifier_MAX              = 31,
+	Countdown                                = 14,
+	ManualCollection                         = 15,
+	Snailed                                  = 16,
+	LastFlexModifier                         = 17,
+	ECrabDifficultyModifier_MAX              = 18,
 };
 
 // Enum CrabChampions.ECrabRank
@@ -399,310 +416,342 @@ enum class ECrabConsumableType : uint8
 };
 
 // Enum CrabChampions.ECrabRelicType
-// NumValues: 0x0045
+// NumValues: 0x0055
 enum class ECrabRelicType : uint8
 {
 	None                                     = 0,
-	RingOfVigor                              = 1,
-	RingOfHealing                            = 2,
-	RingOfArmor                              = 3,
+	RingOfArmor                              = 1,
+	RingOfVigor                              = 2,
+	RingOfHealing                            = 3,
 	RingOfParrying                           = 4,
 	RingOfHealthyTurrets                     = 5,
-	AdrenalineAmulet                         = 6,
-	Icebreaker                               = 7,
-	RingOfDestruction                        = 8,
-	AncientBlade                             = 9,
-	PortalRing                               = 10,
-	RingOfRevolution                         = 11,
-	RingOfReloading                          = 12,
-	CoralAmulet                              = 13,
-	RubyDice                                 = 14,
-	BlacksmithAmulet                         = 15,
-	TonysRing                                = 16,
-	ComboRing                                = 17,
-	TonysAmulet                              = 18,
-	EtherealArmor                            = 19,
-	RingOfReinforcement                      = 20,
-	RingOfDefense                            = 21,
-	RingOfDeflection                         = 22,
-	FullMetalJacket                          = 23,
-	RingOfRepulsion                          = 24,
-	RingOfPower                              = 25,
-	TimeRing                                 = 26,
-	RingOfFury                               = 27,
-	RingOfWisdom                             = 28,
-	RingOfPrecision                          = 29,
-	IceRing                                  = 30,
-	FireRing                                 = 31,
-	LightningRing                            = 32,
-	PoisonRing                               = 33,
-	ArcaneRing                               = 34,
-	LingeringFumes                           = 35,
-	ChaoticRing                              = 36,
-	ElementalRing                            = 37,
-	TurboRing                                = 38,
-	AmmoRing                                 = 39,
-	RingOfRocketJumping                      = 40,
-	SkillRing                                = 41,
-	DuplicationRing                          = 42,
-	BlacksmithRing                           = 43,
-	RingOfDividends                          = 44,
-	RingOfValue                              = 45,
-	RingOfPotential                          = 46,
-	RingOfRegeneratingArmor                  = 47,
-	RingOfProtection                         = 48,
-	RingOfSwiftness                          = 49,
-	RingOfGravity                            = 50,
-	RingOfLuck                               = 51,
-	RecursiveRing                            = 52,
-	GoldenArc                                = 53,
-	PortalAmulet                             = 54,
-	AbilityRing                              = 55,
-	GoldRing                                 = 56,
-	TonysCrown                               = 57,
-	TwinRing                                 = 58,
-	RingOfTankiness                          = 59,
-	OverspillGoblet                          = 60,
-	TriggerRing                              = 61,
-	RingOfFavoritism                         = 62,
-	HighRoller                               = 63,
-	HoarderBackpack                          = 64,
-	UpgradeRing                              = 65,
-	CursedRing                               = 66,
-	RushedRing                               = 67,
-	ECrabRelicType_MAX                       = 68,
+	RingOfDeceit                             = 6,
+	RingOfConfidence                         = 7,
+	AdrenalineAmulet                         = 8,
+	Icebreaker                               = 9,
+	RingOfDestruction                        = 10,
+	RingOfRocketJumping                      = 11,
+	Thrusters                                = 12,
+	PortalRing                               = 13,
+	RingOfRevolution                         = 14,
+	AbilitySpecialist                        = 15,
+	MeleeSpecialist                          = 16,
+	CoralAmulet                              = 17,
+	LuckyLock                                = 18,
+	RubyDice                                 = 19,
+	BlacksmithAmulet                         = 20,
+	TonysRing                                = 21,
+	ComboRing                                = 22,
+	TonysAmulet                              = 23,
+	BlessedRing                              = 24,
+	NourishingSalvage                        = 25,
+	EtherealArmor                            = 26,
+	RingOfReinforcement                      = 27,
+	RingOfDefense                            = 28,
+	SandShield                               = 29,
+	RingOfDeflection                         = 30,
+	FullMetalJacket                          = 31,
+	RingOfRepulsion                          = 32,
+	RingOfPower                              = 33,
+	TimeRing                                 = 34,
+	RingOfFury                               = 35,
+	RingOfWisdom                             = 36,
+	RingOfPrecision                          = 37,
+	IceRing                                  = 38,
+	FireRing                                 = 39,
+	LightningRing                            = 40,
+	PoisonRing                               = 41,
+	ArcaneRing                               = 42,
+	LingeringFumes                           = 43,
+	AmmoCache                                = 44,
+	AllYouCanEat                             = 45,
+	RingOfChaos                              = 46,
+	ElementalRing                            = 47,
+	OverchargeRing                           = 48,
+	TurboRing                                = 49,
+	RingOfReloading                          = 50,
+	SkillRing                                = 51,
+	DuplicationRing                          = 52,
+	BlacksmithRing                           = 53,
+	RingOfDividends                          = 54,
+	RingOfValue                              = 55,
+	RingOfPotential                          = 56,
+	RingOfRegeneratingArmor                  = 57,
+	RingOfProtection                         = 58,
+	SweetSpot                                = 59,
+	AOERing                                  = 60,
+	RingOfSwiftness                          = 61,
+	RingOfGravity                            = 62,
+	RingOfLuck                               = 63,
+	RecursiveRing                            = 64,
+	GoldenArc                                = 65,
+	AmmoRing                                 = 66,
+	PortalAmulet                             = 67,
+	AbilityRing                              = 68,
+	GoldRing                                 = 69,
+	BarterRing                               = 70,
+	CorruptStocktaker                        = 71,
+	TwinRing                                 = 72,
+	RingOfTankiness                          = 73,
+	CrushingBlow                             = 74,
+	OverspillGoblet                          = 75,
+	TriggerRing                              = 76,
+	RingOfFavoritism                         = 77,
+	HighRoller                               = 78,
+	HoarderBackpack                          = 79,
+	UpgradeRing                              = 80,
+	CursedRing                               = 81,
+	RushedRing                               = 82,
+	MegaGreed                                = 83,
+	ECrabRelicType_MAX                       = 84,
 };
 
 // Enum CrabChampions.ECrabPerkType
-// NumValues: 0x007B
+// NumValues: 0x0084
 enum class ECrabPerkType : uint8
 {
 	None                                     = 0,
-	Mango                                    = 1,
-	Fortitude                                = 2,
-	ValuedCustomer                           = 3,
-	PersonalSpace                            = 4,
-	Bullseye                                 = 5,
-	Banana                                   = 6,
-	Endurance                                = 7,
-	Regenerator                              = 8,
-	Scavenger                                = 9,
-	Bulletproof                              = 10,
-	HardTarget                               = 11,
-	Vitality                                 = 12,
-	DamageCombo                              = 13,
-	ElementalSpecialist                      = 14,
-	ElementalExpert                          = 15,
-	Sharpshooter                             = 16,
-	HotShot                                  = 17,
-	AntiCrit                                 = 18,
-	PowerPunch                               = 19,
-	CriticalThinking                         = 20,
-	CriticalArrow                            = 21,
-	ChainReaction                            = 22,
-	SpecialDelivery                          = 23,
-	TonysBlackCard                           = 24,
-	DangerClose                              = 25,
-	EagleEye                                 = 26,
-	PowerArmor                               = 27,
-	Equalizer                                = 28,
-	SpeedDemon                               = 29,
-	Stamina                                  = 30,
-	ExplosiveArmor                           = 31,
-	PoisonousArmor                           = 32,
-	HotSteam                                 = 33,
-	ArcaneRift                               = 34,
-	Frostbite                                = 35,
-	BubblingAcid                             = 36,
-	BountyHunter                             = 37,
-	Slugger                                  = 38,
-	Magnify                                  = 39,
-	IceCold                                  = 40,
-	Firestarter                              = 41,
-	HighVoltage                              = 42,
-	Toxic                                    = 43,
-	PotentMagic                              = 44,
-	CrystalCombo                             = 45,
-	Snatcher                                 = 46,
-	Paycheck                                 = 47,
-	CrystalFertilizer                        = 48,
-	Driller                                  = 49,
-	StreamerLoot                             = 50,
-	EnhancedTurrets                          = 51,
-	TurboTurrets                             = 52,
-	TurretFriendship                         = 53,
-	DamageAura                               = 54,
-	IceAura                                  = 55,
-	FireAura                                 = 56,
-	LightningAura                            = 57,
-	PoisonAura                               = 58,
-	FlammableArmor                           = 59,
-	OrbitingScythes                          = 60,
-	CrimsonHaze                              = 61,
-	GrimReaper                               = 62,
-	GraveDodger                              = 63,
-	AmberResin                               = 64,
-	Survivor                                 = 65,
-	Shockwave                                = 66,
-	SilverLining                             = 67,
-	TastyOrange                              = 68,
-	Checklist                                = 69,
-	Assassin                                 = 70,
-	Gemstone                                 = 71,
-	Collector                                = 72,
-	MoneyIsPower                             = 73,
-	HealthIsPower                            = 74,
-	SpeedIsPower                             = 75,
-	MegaCrit                                 = 76,
-	CriticalBlast                            = 77,
-	ExplodingEnemies                         = 78,
-	AllYouCanEat                             = 79,
-	BigChests                                = 80,
-	PerformanceBonus                         = 81,
-	DoubleVision                             = 82,
-	TotemEnthusiast                          = 83,
-	SturdyTotems                             = 84,
-	BonusCrystals                            = 85,
-	GoldCoating                              = 86,
-	RareTreasure                             = 87,
-	FreezingEnemies                          = 88,
-	FlammableEnemies                         = 89,
-	ElectricEnemies                          = 90,
-	PoisonousEnemies                         = 91,
-	FaultyChests                             = 92,
-	CrystalAsteroids                         = 93,
-	BonusChests                              = 94,
-	CarePackage                              = 95,
-	LevelUp                                  = 96,
-	DivineBlessing                           = 97,
-	CriticalLightning                        = 98,
-	IceDash                                  = 99,
-	LightningDash                            = 100,
-	DaggerDash                               = 101,
-	Powerslide                               = 102,
-	StormCloud                               = 103,
-	LeapOfFaith                              = 104,
-	Bribe                                    = 105,
-	DoubleTrouble                            = 106,
-	Juggernaut                               = 107,
-	BigBones                                 = 108,
-	GlassCannon                              = 109,
-	DamageSeeker                             = 110,
-	BruteForce                               = 111,
-	ThinkFast                                = 112,
-	MetalClaw                                = 113,
-	UpTheAnte                                = 114,
-	Untouchable                              = 115,
-	SlipperySlope                            = 116,
-	DoubleEdgedSword                         = 117,
-	Workaholic                               = 118,
-	RisingStar                               = 119,
-	LimitedLoot                              = 120,
-	FlashSale                                = 121,
-	ECrabPerkType_MAX                        = 122,
+	Tempered                                 = 1,
+	Mango                                    = 2,
+	Fortitude                                = 3,
+	ValuedCustomer                           = 4,
+	PersonalSpace                            = 5,
+	Bullseye                                 = 6,
+	Banana                                   = 7,
+	Endurance                                = 8,
+	Regenerator                              = 9,
+	Scavenger                                = 10,
+	LiquidCore                               = 11,
+	Bulletproof                              = 12,
+	HardTarget                               = 13,
+	Vitality                                 = 14,
+	DamageCombo                              = 15,
+	ElementalSpecialist                      = 16,
+	ElementalExpert                          = 17,
+	Sharpshooter                             = 18,
+	HotShot                                  = 19,
+	AntiCrit                                 = 20,
+	PowerPunch                               = 21,
+	CriticalThinking                         = 22,
+	CriticalArrow                            = 23,
+	ChainReaction                            = 24,
+	SpecialDelivery                          = 25,
+	TonysBlackCard                           = 26,
+	DangerClose                              = 27,
+	EagleEye                                 = 28,
+	GiantSlayer                              = 29,
+	PowerArmor                               = 30,
+	Minimalist                               = 31,
+	Equalizer                                = 32,
+	Weightlifter                             = 33,
+	HeavyImpact                              = 34,
+	SpeedDemon                               = 35,
+	Stamina                                  = 36,
+	Powerslide                               = 37,
+	ExplosiveArmor                           = 38,
+	PoisonousArmor                           = 39,
+	HotSteam                                 = 40,
+	ArcaneRift                               = 41,
+	Frostbite                                = 42,
+	BubblingAcid                             = 43,
+	BountyHunter                             = 44,
+	Slugger                                  = 45,
+	IceCold                                  = 46,
+	Firestarter                              = 47,
+	HighVoltage                              = 48,
+	Toxic                                    = 49,
+	PotentMagic                              = 50,
+	Magnify                                  = 51,
+	PerformanceBonus                         = 52,
+	CrystalCombo                             = 53,
+	Snatcher                                 = 54,
+	Paycheck                                 = 55,
+	CrystalFertilizer                        = 56,
+	Charger                                  = 57,
+	Driller                                  = 58,
+	QualityShipments                         = 59,
+	StreamerLoot                             = 60,
+	GoldenHammer                             = 61,
+	EnhancedTurrets                          = 62,
+	TurboTurrets                             = 63,
+	TurretFriendship                         = 64,
+	DamageAura                               = 65,
+	IceAura                                  = 66,
+	FireAura                                 = 67,
+	LightningAura                            = 68,
+	PoisonAura                               = 69,
+	FlammableArmor                           = 70,
+	OrbitingScythes                          = 71,
+	CrimsonHaze                              = 72,
+	GrimReaper                               = 73,
+	GraveDodger                              = 74,
+	AmberResin                               = 75,
+	Survivor                                 = 76,
+	Shockwave                                = 77,
+	SilverLining                             = 78,
+	TastyOrange                              = 79,
+	Checklist                                = 80,
+	Assassin                                 = 81,
+	Gemstone                                 = 82,
+	MoneyIsPower                             = 83,
+	HealthIsPower                            = 84,
+	SpeedIsPower                             = 85,
+	MegaCrit                                 = 86,
+	CriticalBlast                            = 87,
+	DaggerDash                               = 88,
+	DoubleVision                             = 89,
+	BigChests                                = 90,
+	TotemEnthusiast                          = 91,
+	SturdyTotems                             = 92,
+	BonusCrystals                            = 93,
+	GoldCoating                              = 94,
+	Collector                                = 95,
+	RareTreasure                             = 96,
+	ExplodingEnemies                         = 97,
+	FreezingEnemies                          = 98,
+	FlammableEnemies                         = 99,
+	ElectricEnemies                          = 100,
+	PoisonousEnemies                         = 101,
+	FaultyChests                             = 102,
+	CrystalAsteroids                         = 103,
+	BonusChests                              = 104,
+	CarePackage                              = 105,
+	LevelUp                                  = 106,
+	DivineBlessing                           = 107,
+	CriticalLightning                        = 108,
+	IceDash                                  = 109,
+	LightningDash                            = 110,
+	Fireslide                                = 111,
+	StormCloud                               = 112,
+	LeapOfFaith                              = 113,
+	Bribe                                    = 114,
+	DoubleTrouble                            = 115,
+	Juggernaut                               = 116,
+	BigBones                                 = 117,
+	GlassCannon                              = 118,
+	DamageSeeker                             = 119,
+	BruteForce                               = 120,
+	ThinkFast                                = 121,
+	MetalClaw                                = 122,
+	UpTheAnte                                = 123,
+	Untouchable                              = 124,
+	SlipperySlope                            = 125,
+	DoubleEdgedSword                         = 126,
+	Workaholic                               = 127,
+	RisingStar                               = 128,
+	LimitedLoot                              = 129,
+	FlashSale                                = 130,
+	ECrabPerkType_MAX                        = 131,
 };
 
 // Enum CrabChampions.ECrabMeleeModType
-// NumValues: 0x000E
+// NumValues: 0x0013
 enum class ECrabMeleeModType : uint8
 {
 	None                                     = 0,
 	Vampire                                  = 1,
-	BigClaws                                 = 2,
-	SharpClaws                               = 3,
-	IronClaws                                = 4,
-	TimeClaws                                = 5,
-	Blender                                  = 6,
-	IceClaws                                 = 7,
-	FireClaws                                = 8,
-	LightningClaws                           = 9,
-	PoisonClaws                              = 10,
-	ArcaneClaws                              = 11,
-	Brawler                                  = 12,
-	ECrabMeleeModType_MAX                    = 13,
+	CrystalClaws                             = 2,
+	BigClaws                                 = 3,
+	SharpClaws                               = 4,
+	IronClaws                                = 5,
+	TimeClaws                                = 6,
+	KnockbackClaws                           = 7,
+	Blender                                  = 8,
+	IceClaws                                 = 9,
+	FireClaws                                = 10,
+	LightningClaws                           = 11,
+	PoisonClaws                              = 12,
+	ArcaneClaws                              = 13,
+	HardLanding                              = 14,
+	PrismaticClaws                           = 15,
+	PotentClaws                              = 16,
+	Brawler                                  = 17,
+	ECrabMeleeModType_MAX                    = 18,
 };
 
 // Enum CrabChampions.ECrabAbilityModType
-// NumValues: 0x003D
+// NumValues: 0x003F
 enum class ECrabAbilityModType : uint8
 {
 	None                                     = 0,
 	LightExplosion                           = 1,
 	GlueExplosion                            = 2,
 	ChaoticExplosion                         = 3,
-	BigAbility                               = 4,
-	IronExplosion                            = 5,
-	TimeExplosion                            = 6,
-	ImplodingExplosion                       = 7,
-	BiggerBoom                               = 8,
-	WeakExplosion                            = 9,
-	SlowExplosion                            = 10,
-	HeatSink                                 = 11,
-	BouncingExplosion                        = 12,
-	DamageExplosion                          = 13,
-	TripleAbility                            = 14,
-	LayeredExplosion                         = 15,
-	AuraExplosion                            = 16,
-	BubbleBlast                              = 17,
-	DaggerBlast                              = 18,
-	FireworkExplosion                        = 19,
-	ThornExplosion                           = 20,
-	SparkExplosion                           = 21,
-	ShrapnelExplosion                        = 22,
-	BarrelExplosion                          = 23,
-	LandmineExplosion                        = 24,
-	ElementalExplosion                       = 25,
-	PopcornExplosion                         = 26,
-	GiantDrill                               = 27,
-	LightningBeam                            = 28,
-	PoisonVines                              = 29,
-	ToxicCloud                               = 30,
-	ArcaneRift                               = 31,
-	ArtilleryStrike                          = 32,
-	TurretExplosion                          = 33,
-	SentryTurret                             = 34,
-	SniperTurret                             = 35,
-	Grenadier                                = 36,
-	DamagingCast                             = 37,
-	HealingCast                              = 38,
-	SplitAbility                             = 39,
-	TargetingExplosion                       = 40,
-	CloneExplosion                           = 41,
-	BombExplosion                            = 42,
-	SpinningBlade                            = 43,
-	SporeExplosion                           = 44,
-	UltraMushroom                            = 45,
-	ScytheVortex                             = 46,
-	CrystalBarrage                           = 47,
-	EnergyRing                               = 48,
-	MOAB                                     = 49,
-	StarfishExplosion                        = 50,
-	IceExplosion                             = 51,
-	FireExplosion                            = 52,
-	LightningExplosion                       = 53,
-	PoisonExplosion                          = 54,
-	SpikeStrike                              = 55,
-	CrystalStrike                            = 56,
-	MortarTurret                             = 57,
-	WaveTurret                               = 58,
-	BeamTurret                               = 59,
-	ECrabAbilityModType_MAX                  = 60,
+	FastAbility                              = 4,
+	BigAbility                               = 5,
+	IronExplosion                            = 6,
+	TimeExplosion                            = 7,
+	ImplodingExplosion                       = 8,
+	BiggerBoom                               = 9,
+	WeakExplosion                            = 10,
+	SlowExplosion                            = 11,
+	HeatSink                                 = 12,
+	BouncingExplosion                        = 13,
+	DamageExplosion                          = 14,
+	OrbitingAbility                          = 15,
+	TripleAbility                            = 16,
+	LayeredExplosion                         = 17,
+	BubbleBlast                              = 18,
+	DaggerBlast                              = 19,
+	FireworkExplosion                        = 20,
+	ThornExplosion                           = 21,
+	SparkExplosion                           = 22,
+	ShrapnelExplosion                        = 23,
+	BarrelExplosion                          = 24,
+	LandmineExplosion                        = 25,
+	ElementalExplosion                       = 26,
+	PopcornExplosion                         = 27,
+	GiantDrill                               = 28,
+	LightningBeam                            = 29,
+	PoisonVines                              = 30,
+	ToxicCloud                               = 31,
+	ArcaneRift                               = 32,
+	ArtilleryStrike                          = 33,
+	CrystalStrike                            = 34,
+	TurretExplosion                          = 35,
+	SentryTurret                             = 36,
+	SniperTurret                             = 37,
+	Grenadier                                = 38,
+	DamagingCast                             = 39,
+	HealingCast                              = 40,
+	HomingAbility                            = 41,
+	SplitAbility                             = 42,
+	TargetingExplosion                       = 43,
+	CloneExplosion                           = 44,
+	BombExplosion                            = 45,
+	SpinningBlade                            = 46,
+	SporeExplosion                           = 47,
+	UltraMushroom                            = 48,
+	ScytheVortex                             = 49,
+	CrystalBarrage                           = 50,
+	EnergyRing                               = 51,
+	MOAB                                     = 52,
+	StarfishExplosion                        = 53,
+	IceExplosion                             = 54,
+	FireExplosion                            = 55,
+	LightningExplosion                       = 56,
+	PoisonExplosion                          = 57,
+	SpikeStrike                              = 58,
+	MortarTurret                             = 59,
+	WaveTurret                               = 60,
+	BeamTurret                               = 61,
+	ECrabAbilityModType_MAX                  = 62,
 };
 
 // Enum CrabChampions.ECrabWeaponModType
-// NumValues: 0x0060
+// NumValues: 0x0062
 enum class ECrabWeaponModType : uint8
 {
 	None                                     = 0,
 	DoubleShot                               = 1,
-	BouncingShot                             = 2,
-	AcceleratingShot                         = 3,
-	ZigZagShot                               = 4,
-	SpiralShot                               = 5,
-	SnakeShot                                = 6,
-	ChaoticShot                              = 7,
-	BoomerangShot                            = 8,
-	OrbitingShot                             = 9,
+	DoubleTap                                = 2,
+	BouncingShot                             = 3,
+	AcceleratingShot                         = 4,
+	ZigZagShot                               = 5,
+	SpiralShot                               = 6,
+	SnakeShot                                = 7,
+	ChaoticShot                              = 8,
+	BoomerangShot                            = 9,
 	RecoilShot                               = 10,
 	FastShot                                 = 11,
 	KnockbackShot                            = 12,
@@ -710,85 +759,87 @@ enum class ECrabWeaponModType : uint8
 	HighCaliber                              = 14,
 	WindUp                                   = 15,
 	SteadyShot                               = 16,
-	TrickShot                                = 17,
-	AerialShot                               = 18,
-	GripTape                                 = 19,
-	BlindFire                                = 20,
-	TimeShot                                 = 21,
-	TimeBolt                                 = 22,
-	UltraShot                                = 23,
-	SharpShot                                = 24,
-	GlueShot                                 = 25,
-	BigShot                                  = 26,
-	StreakShot                               = 27,
-	MagShot                                  = 28,
-	Uppercut                                 = 29,
-	HeavyShot                                = 30,
-	HeavyHitter                              = 31,
-	RapidFire                                = 32,
-	EscalatingShot                           = 33,
-	IceShot                                  = 34,
-	FireShot                                 = 35,
-	LightningShot                            = 36,
-	PoisonShot                               = 37,
-	ArcaneShot                               = 38,
-	RandomShot                               = 39,
-	EfficientShot                            = 40,
-	ReloadArc                                = 41,
-	SonicBoom                                = 42,
-	LuckyShot                                = 43,
-	TripleShot                               = 44,
-	ArcShot                                  = 45,
-	XShot                                    = 46,
-	ScatterShot                              = 47,
-	TargetingShot                            = 48,
-	LinkShot                                 = 49,
-	DrillShot                                = 50,
-	DoubleTap                                = 51,
-	HealthShot                               = 52,
-	MoneyShot                                = 53,
-	DamageShot                               = 54,
-	Supercharged                             = 55,
-	Juiced                                   = 56,
-	AuraShot                                 = 57,
-	PiercingShot                             = 58,
-	BubbleShot                               = 59,
-	PopcornShot                              = 60,
-	PumpkinShot                              = 61,
-	DaggerArc                                = 62,
-	PiercingWave                             = 63,
-	ArcaneBlast                              = 64,
-	ShotgunBlast                             = 65,
-	MaceShot                                 = 66,
-	FireworkShot                             = 67,
-	ThornShot                                = 68,
-	Firepower                                = 69,
-	SquareShot                               = 70,
-	SplitShot                                = 71,
-	HomingShot                               = 72,
-	SplashDamage                             = 73,
-	SparkShot                                = 74,
-	ProximityBarrage                         = 75,
-	HomingBlades                             = 76,
-	BombShot                                 = 77,
-	LandmineShot                             = 78,
-	TorpedoShot                              = 79,
-	FireballShot                             = 80,
-	SharpenedAxe                             = 81,
-	TriangleShot                             = 82,
-	BeamShot                                 = 83,
-	SporeShot                                = 84,
-	IceStorm                                 = 85,
-	FireStorm                                = 86,
-	LightningStorm                           = 87,
-	PoisonStorm                              = 88,
-	IceStrike                                = 89,
-	FireStrike                               = 90,
-	LightningStrike                          = 91,
-	PoisonStrike                             = 92,
-	SpikeStrike                              = 93,
-	DiceShot                                 = 94,
-	ECrabWeaponModType_MAX                   = 95,
+	FullFocus                                = 17,
+	TrickShot                                = 18,
+	AerialShot                               = 19,
+	GripTape                                 = 20,
+	BlindFire                                = 21,
+	TimeShot                                 = 22,
+	TimeBolt                                 = 23,
+	UltraShot                                = 24,
+	SharpShot                                = 25,
+	GlueShot                                 = 26,
+	BigShot                                  = 27,
+	StreakShot                               = 28,
+	MagShot                                  = 29,
+	Uppercut                                 = 30,
+	HeavyShot                                = 31,
+	HeavyHitter                              = 32,
+	RapidFire                                = 33,
+	EscalatingShot                           = 34,
+	PiercingShot                             = 35,
+	IceShot                                  = 36,
+	FireShot                                 = 37,
+	LightningShot                            = 38,
+	PoisonShot                               = 39,
+	ArcaneShot                               = 40,
+	RandomShot                               = 41,
+	EfficientShot                            = 42,
+	ReloadArc                                = 43,
+	SonicBoom                                = 44,
+	LuckyShot                                = 45,
+	TripleShot                               = 46,
+	ArcShot                                  = 47,
+	XShot                                    = 48,
+	ScatterShot                              = 49,
+	TargetingShot                            = 50,
+	PopcornShot                              = 51,
+	LinkShot                                 = 52,
+	DrillShot                                = 53,
+	HealthShot                               = 54,
+	MoneyShot                                = 55,
+	DamageShot                               = 56,
+	OrbitingShot                             = 57,
+	Supercharged                             = 58,
+	Juiced                                   = 59,
+	AuraShot                                 = 60,
+	BubbleShot                               = 61,
+	PumpkinShot                              = 62,
+	DaggerArc                                = 63,
+	TornadoShot                              = 64,
+	PiercingWave                             = 65,
+	ArcaneBlast                              = 66,
+	ShotgunBlast                             = 67,
+	MaceShot                                 = 68,
+	FireworkShot                             = 69,
+	ThornShot                                = 70,
+	SpikeStrike                              = 71,
+	Firepower                                = 72,
+	SquareShot                               = 73,
+	SplitShot                                = 74,
+	HomingShot                               = 75,
+	SplashDamage                             = 76,
+	SparkShot                                = 77,
+	ProximityBarrage                         = 78,
+	HomingBlades                             = 79,
+	BombShot                                 = 80,
+	LandmineShot                             = 81,
+	TorpedoShot                              = 82,
+	FireballShot                             = 83,
+	SharpenedAxe                             = 84,
+	TriangleShot                             = 85,
+	BeamShot                                 = 86,
+	SporeShot                                = 87,
+	IceStorm                                 = 88,
+	FireStorm                                = 89,
+	LightningStorm                           = 90,
+	PoisonStorm                              = 91,
+	IceStrike                                = 92,
+	FireStrike                               = 93,
+	LightningStrike                          = 94,
+	PoisonStrike                             = 95,
+	DiceShot                                 = 96,
+	ECrabWeaponModType_MAX                   = 97,
 };
 
 // Enum CrabChampions.ECrabMiscPickupType
@@ -813,8 +864,19 @@ enum class ECrabCurrencyType : uint8
 	ECrabCurrencyType_MAX                    = 4,
 };
 
+// Enum CrabChampions.ECrabChestType
+// NumValues: 0x0005
+enum class ECrabChestType : uint8
+{
+	None                                     = 0,
+	Normal                                   = 1,
+	Big                                      = 2,
+	Gigantic                                 = 3,
+	ECrabChestType_MAX                       = 4,
+};
+
 // Enum CrabChampions.ECrabEnhancementType
-// NumValues: 0x001D
+// NumValues: 0x001E
 enum class ECrabEnhancementType : uint8
 {
 	None                                     = 0,
@@ -834,18 +896,19 @@ enum class ECrabEnhancementType : uint8
 	Toxifying                                = 14,
 	Arcanifying                              = 15,
 	Persisting                               = 16,
-	Doubling                                 = 17,
-	Targeting                                = 18,
-	Damaging                                 = 19,
-	Booming                                  = 20,
-	Tripling                                 = 21,
-	Splitting                                = 22,
-	Scattering                               = 23,
-	Expanding                                = 24,
-	Homing                                   = 25,
-	Endangering                              = 26,
-	Random                                   = 27,
-	ECrabEnhancementType_MAX                 = 28,
+	Repeating                                = 17,
+	Doubling                                 = 18,
+	Targeting                                = 19,
+	Damaging                                 = 20,
+	Booming                                  = 21,
+	Tripling                                 = 22,
+	Splitting                                = 23,
+	Scattering                               = 24,
+	Expanding                                = 25,
+	Homing                                   = 26,
+	Endangering                              = 27,
+	Random                                   = 28,
+	ECrabEnhancementType_MAX                 = 29,
 };
 
 // Enum CrabChampions.ECrabEnhanceableType
@@ -860,24 +923,28 @@ enum class ECrabEnhanceableType : uint8
 };
 
 // Enum CrabChampions.ECrabPickupTag
-// NumValues: 0x000F
+// NumValues: 0x0013
 enum class ECrabPickupTag : uint8
 {
 	None                                     = 0,
-	Healing                                  = 1,
-	DamageOverTime                           = 2,
-	Critical                                 = 3,
-	Speed                                    = 4,
-	Bounce                                   = 5,
-	Ice                                      = 6,
-	Fire                                     = 7,
-	Lightning                                = 8,
-	Poison                                   = 9,
-	Arcane                                   = 10,
-	Turret                                   = 11,
-	Combo                                    = 12,
-	GlueShot                                 = 13,
-	ECrabPickupTag_MAX                       = 14,
+	Armor                                    = 1,
+	Healing                                  = 2,
+	HighHealth                               = 3,
+	Block                                    = 4,
+	DamageOverTime                           = 5,
+	Critical                                 = 6,
+	Speed                                    = 7,
+	Bounce                                   = 8,
+	Ice                                      = 9,
+	Fire                                     = 10,
+	Lightning                                = 11,
+	Poison                                   = 12,
+	Arcane                                   = 13,
+	Turret                                   = 14,
+	Combo                                    = 15,
+	AuraShot                                 = 16,
+	Charger                                  = 17,
+	ECrabPickupTag_MAX                       = 18,
 };
 
 // Enum CrabChampions.ECrabRarity
@@ -939,7 +1006,7 @@ enum class ECrabPickupType : uint8
 };
 
 // Enum CrabChampions.ECrabLesserProjectileType
-// NumValues: 0x002A
+// NumValues: 0x002C
 enum class ECrabLesserProjectileType : uint8
 {
 	None                                     = 0,
@@ -948,46 +1015,48 @@ enum class ECrabLesserProjectileType : uint8
 	TimeBolt                                 = 3,
 	UltraShot                                = 4,
 	ReloadArc                                = 5,
-	LinkShot                                 = 6,
-	DrillShot                                = 7,
-	BubbleShot                               = 8,
-	PumpkinShot                              = 9,
-	DaggerArc                                = 10,
-	PiercingWave                             = 11,
-	ArcaneBlast                              = 12,
-	ShotgunBlast                             = 13,
-	MaceShot                                 = 14,
-	FireworkShot                             = 15,
-	ThornShot                                = 16,
-	SparkShot                                = 17,
-	ProximityBarrage                         = 18,
-	HomingBlade                              = 19,
-	BombShot                                 = 20,
-	TorpedoShot                              = 21,
-	FireballShot                             = 22,
-	SharpenedAxe                             = 23,
-	TriangleShot                             = 24,
-	BeamShot                                 = 25,
-	BubbleBlast                              = 26,
-	DaggerBlast                              = 27,
-	FireworkExplosion                        = 28,
-	ThornExplosion                           = 29,
-	SparkExplosion                           = 30,
-	SentryTurret                             = 31,
-	SniperTurret                             = 32,
-	CloneExplosion                           = 33,
-	BombExplosion                            = 34,
-	SpinningBlade                            = 35,
-	MortarTurret                             = 36,
-	WaveTurret                               = 37,
-	BeamTurret                               = 38,
-	OrbitingScythe                           = 39,
-	DaggerDash                               = 40,
-	ECrabLesserProjectileType_MAX            = 41,
+	PopcornShot                              = 6,
+	LinkShot                                 = 7,
+	DrillShot                                = 8,
+	BubbleShot                               = 9,
+	PumpkinShot                              = 10,
+	DaggerArc                                = 11,
+	TornadoShot                              = 12,
+	PiercingWave                             = 13,
+	ArcaneBlast                              = 14,
+	ShotgunBlast                             = 15,
+	MaceShot                                 = 16,
+	FireworkShot                             = 17,
+	ThornShot                                = 18,
+	SparkShot                                = 19,
+	ProximityBarrage                         = 20,
+	HomingBlade                              = 21,
+	BombShot                                 = 22,
+	TorpedoShot                              = 23,
+	FireballShot                             = 24,
+	SharpenedAxe                             = 25,
+	TriangleShot                             = 26,
+	BeamShot                                 = 27,
+	BubbleBlast                              = 28,
+	DaggerBlast                              = 29,
+	FireworkExplosion                        = 30,
+	ThornExplosion                           = 31,
+	SparkExplosion                           = 32,
+	SentryTurret                             = 33,
+	SniperTurret                             = 34,
+	CloneExplosion                           = 35,
+	BombExplosion                            = 36,
+	SpinningBlade                            = 37,
+	MortarTurret                             = 38,
+	WaveTurret                               = 39,
+	BeamTurret                               = 40,
+	OrbitingScythe                           = 41,
+	DaggerDash                               = 42,
+	ECrabLesserProjectileType_MAX            = 43,
 };
 
 // Enum CrabChampions.ECrabFormationType
-// NumValues: 0x001A
+// NumValues: 0x001B
 enum class ECrabFormationType : uint8
 {
 	Single                                   = 0,
@@ -999,23 +1068,24 @@ enum class ECrabFormationType : uint8
 	LargeCluster                             = 6,
 	SmallArc                                 = 7,
 	SmallArcTightSpread                      = 8,
-	LargeArc                                 = 9,
-	LargeArcTightSpread                      = 10,
-	TripleArc                                = 11,
-	Box                                      = 12,
-	Triangle                                 = 13,
-	X                                        = 14,
-	Square                                   = 15,
-	LargeSquare                              = 16,
-	Circle                                   = 17,
-	LargeCircle                              = 18,
-	Line                                     = 19,
-	Cross                                    = 20,
-	Ring                                     = 21,
-	MediumRing                               = 22,
-	LargeRing                                = 23,
-	Random                                   = 24,
-	ECrabFormationType_MAX                   = 25,
+	MediumArcTightSpread                     = 9,
+	LargeArc                                 = 10,
+	LargeArcTightSpread                      = 11,
+	TripleArc                                = 12,
+	Box                                      = 13,
+	Triangle                                 = 14,
+	X                                        = 15,
+	Square                                   = 16,
+	LargeSquare                              = 17,
+	Circle                                   = 18,
+	LargeCircle                              = 19,
+	Line                                     = 20,
+	Cross                                    = 21,
+	Ring                                     = 22,
+	MediumRing                               = 23,
+	LargeRing                                = 24,
+	Random                                   = 25,
+	ECrabFormationType_MAX                   = 26,
 };
 
 // Enum CrabChampions.ECrabHitmarkerType
@@ -1069,7 +1139,7 @@ enum class ECrabDebuffType : uint8
 };
 
 // Enum CrabChampions.ECrabDamageTagType
-// NumValues: 0x0008
+// NumValues: 0x0009
 enum class ECrabDamageTagType : uint8
 {
 	None                                     = 0,
@@ -1078,8 +1148,9 @@ enum class ECrabDamageTagType : uint8
 	HealthShot                               = 3,
 	MoneyShot                                = 4,
 	Endangering                              = 5,
-	ArmorPenetration                         = 6,
-	ECrabDamageTagType_MAX                   = 7,
+	ArmorAndShieldPenetration                = 6,
+	UpwardsKnockback                         = 7,
+	ECrabDamageTagType_MAX                   = 8,
 };
 
 // Enum CrabChampions.ECrabDamageType
@@ -1362,6 +1433,39 @@ public:
 };
 DUMPER7_ASSERTS_FCrabLobbyStats;
 
+// ScriptStruct CrabChampions.CrabInventoryInfo
+// 0x0020 (0x0020 - 0x0000)
+struct FCrabInventoryInfo final
+{
+public:
+	uint8                                         Level;                                             // 0x0000(0x0001)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	uint8                                         Pad_1[0x7];                                        // 0x0001(0x0007)(Fixing Size After Last Property [ Dumper-7 ])
+	TArray<ECrabEnhancementType>                  Enhancements;                                      // 0x0008(0x0010)(Edit, ZeroConstructor, NativeAccessSpecifierPublic)
+	float                                         AccumulatedBuff;                                   // 0x0018(0x0004)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	uint8                                         Pad_1C[0x4];                                       // 0x001C(0x0004)(Fixing Struct Size After Last Property [ Dumper-7 ])
+};
+DUMPER7_ASSERTS_FCrabInventoryInfo;
+
+// ScriptStruct CrabChampions.CrabAbilityMod
+// 0x0028 (0x0028 - 0x0000)
+struct FCrabAbilityMod final
+{
+public:
+	class UCrabAbilityModDA*                      AbilityModDA;                                      // 0x0000(0x0008)(Edit, ZeroConstructor, DisableEditOnInstance, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	struct FCrabInventoryInfo                     InventoryInfo;                                     // 0x0008(0x0020)(Edit, DisableEditOnInstance, NativeAccessSpecifierPublic)
+};
+DUMPER7_ASSERTS_FCrabAbilityMod;
+
+// ScriptStruct CrabChampions.CrabMeleeMod
+// 0x0028 (0x0028 - 0x0000)
+struct FCrabMeleeMod final
+{
+public:
+	class UCrabMeleeModDA*                        MeleeModDA;                                        // 0x0000(0x0008)(Edit, ZeroConstructor, DisableEditOnInstance, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	struct FCrabInventoryInfo                     InventoryInfo;                                     // 0x0008(0x0020)(Edit, DisableEditOnInstance, NativeAccessSpecifierPublic)
+};
+DUMPER7_ASSERTS_FCrabMeleeMod;
+
 // ScriptStruct CrabChampions.CrabNextIslandInfo
 // 0x0048 (0x0048 - 0x0000)
 struct FCrabNextIslandInfo final
@@ -1399,19 +1503,6 @@ public:
 };
 DUMPER7_ASSERTS_FCrabHealthInfo;
 
-// ScriptStruct CrabChampions.CrabInventoryInfo
-// 0x0020 (0x0020 - 0x0000)
-struct FCrabInventoryInfo final
-{
-public:
-	uint8                                         Level;                                             // 0x0000(0x0001)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	uint8                                         Pad_1[0x7];                                        // 0x0001(0x0007)(Fixing Size After Last Property [ Dumper-7 ])
-	TArray<ECrabEnhancementType>                  Enhancements;                                      // 0x0008(0x0010)(Edit, ZeroConstructor, NativeAccessSpecifierPublic)
-	float                                         AccumulatedBuff;                                   // 0x0018(0x0004)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	uint8                                         Pad_1C[0x4];                                       // 0x001C(0x0004)(Fixing Struct Size After Last Property [ Dumper-7 ])
-};
-DUMPER7_ASSERTS_FCrabInventoryInfo;
-
 // ScriptStruct CrabChampions.CrabWeaponMod
 // 0x0028 (0x0028 - 0x0000)
 struct FCrabWeaponMod final
@@ -1421,26 +1512,6 @@ public:
 	struct FCrabInventoryInfo                     InventoryInfo;                                     // 0x0008(0x0020)(Edit, DisableEditOnInstance, NativeAccessSpecifierPublic)
 };
 DUMPER7_ASSERTS_FCrabWeaponMod;
-
-// ScriptStruct CrabChampions.CrabAbilityMod
-// 0x0028 (0x0028 - 0x0000)
-struct FCrabAbilityMod final
-{
-public:
-	class UCrabAbilityModDA*                      AbilityModDA;                                      // 0x0000(0x0008)(Edit, ZeroConstructor, DisableEditOnInstance, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	struct FCrabInventoryInfo                     InventoryInfo;                                     // 0x0008(0x0020)(Edit, DisableEditOnInstance, NativeAccessSpecifierPublic)
-};
-DUMPER7_ASSERTS_FCrabAbilityMod;
-
-// ScriptStruct CrabChampions.CrabMeleeMod
-// 0x0028 (0x0028 - 0x0000)
-struct FCrabMeleeMod final
-{
-public:
-	class UCrabMeleeModDA*                        MeleeModDA;                                        // 0x0000(0x0008)(Edit, ZeroConstructor, DisableEditOnInstance, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
-	struct FCrabInventoryInfo                     InventoryInfo;                                     // 0x0008(0x0020)(Edit, DisableEditOnInstance, NativeAccessSpecifierPublic)
-};
-DUMPER7_ASSERTS_FCrabMeleeMod;
 
 // ScriptStruct CrabChampions.CrabPerk
 // 0x0028 (0x0028 - 0x0000)
@@ -1642,6 +1713,19 @@ public:
 	uint8                                         Pad_4E[0x2];                                       // 0x004E(0x0002)(Fixing Struct Size After Last Property [ Dumper-7 ])
 };
 DUMPER7_ASSERTS_FCrabPickupInfo;
+
+// ScriptStruct CrabChampions.CrabChestInfo
+// 0x0018 (0x0018 - 0x0000)
+struct FCrabChestInfo final
+{
+public:
+	ECrabChestType                                ChestType;                                         // 0x0000(0x0001)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	uint8                                         Pad_1[0x7];                                        // 0x0001(0x0007)(Fixing Size After Last Property [ Dumper-7 ])
+	class ACrabPS*                                OwningPS;                                          // 0x0008(0x0008)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	bool                                          bIsSecretChest;                                    // 0x0010(0x0001)(ZeroConstructor, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
+	uint8                                         Pad_11[0x7];                                       // 0x0011(0x0007)(Fixing Struct Size After Last Property [ Dumper-7 ])
+};
+DUMPER7_ASSERTS_FCrabChestInfo;
 
 // ScriptStruct CrabChampions.CrabProjectileInfo
 // 0x0030 (0x0030 - 0x0000)

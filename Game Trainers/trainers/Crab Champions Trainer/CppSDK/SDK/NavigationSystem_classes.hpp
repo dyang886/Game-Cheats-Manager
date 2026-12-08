@@ -21,10 +21,9 @@ SDK_NAMESPACE_START
 
 // Class NavigationSystem.NavigationData
 // 0x0208 (0x0428 - 0x0220)
-class ANavigationData : public AActor
+class ANavigationData : public AActor, public INavigationDataInterface
 {
 public:
-	uint8                                         Pad_220[0x8];                                      // 0x0220(0x0008)(Fixing Size After Last Property [ Dumper-7 ])
 	class UPrimitiveComponent*                    RenderingComp;                                     // 0x0228(0x0008)(ExportObject, ZeroConstructor, Transient, InstancedReference, DuplicateTransient, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPublic)
 	struct FNavDataConfig                         NavDataConfig;                                     // 0x0230(0x0078)(Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected)
 	uint8                                         bEnableDrawing : 1;                                // 0x02A8(0x0001)(BitIndex: 0x00, PropSize: 0x0001 (Edit, Transient, NoDestructor, Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected))
@@ -435,9 +434,12 @@ public:
 DUMPER7_ASSERTS_UNavigationPath;
 
 // Class NavigationSystem.NavigationPathGenerator
-// 0x0000 (0x0000 - 0x0000)
-class INavigationPathGenerator final
+// 0x0008 (0x0008 - 0x0000)
+class INavigationPathGenerator
 {
+public:
+	void*                                         VTable;                                            // 0x0000(0x0008)(NOT AUTO-GENERATED PROPERTY)
+
 public:
 	static class UClass* StaticClass()
 	{
@@ -599,10 +601,9 @@ DUMPER7_ASSERTS_UNavigationSystemModuleConfig;
 
 // Class NavigationSystem.NavigationTestingActor
 // 0x00F0 (0x0310 - 0x0220)
-class ANavigationTestingActor final : public AActor
+class ANavigationTestingActor final : public AActor, public INavAgentInterface, public INavPathObserverInterface
 {
 public:
-	uint8                                         Pad_220[0x10];                                     // 0x0220(0x0010)(Fixing Size After Last Property [ Dumper-7 ])
 	class UCapsuleComponent*                      CapsuleComponent;                                  // 0x0230(0x0008)(ExportObject, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPrivate)
 	class UNavigationInvokerComponent*            InvokerComponent;                                  // 0x0238(0x0008)(Edit, ExportObject, ZeroConstructor, InstancedReference, IsPlainOldData, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPrivate)
 	uint8                                         bActAsNavigationInvoker : 1;                       // 0x0240(0x0001)(BitIndex: 0x00, PropSize: 0x0001 (Edit, NoDestructor, HasGetValueTypeHash, NativeAccessSpecifierPrivate))
@@ -658,12 +659,43 @@ public:
 };
 DUMPER7_ASSERTS_ANavigationTestingActor;
 
-// Class NavigationSystem.NavLinkComponent
-// 0x0020 (0x0470 - 0x0450)
-class UNavLinkComponent final : public UPrimitiveComponent
+// Class NavigationSystem.NavLinkHostInterface
+// 0x0008 (0x0008 - 0x0000)
+class INavLinkHostInterface
 {
 public:
-	uint8                                         Pad_450[0x8];                                      // 0x0450(0x0008)(Fixing Size After Last Property [ Dumper-7 ])
+	void*                                         VTable;                                            // 0x0000(0x0008)(NOT AUTO-GENERATED PROPERTY)
+
+public:
+	static class UClass* StaticClass()
+	{
+		STATIC_CLASS_IMPL("NavLinkHostInterface")
+	}
+	static const class FName& StaticName()
+	{
+		STATIC_NAME_IMPL(L"NavLinkHostInterface")
+	}
+	static class INavLinkHostInterface* GetDefaultObj()
+	{
+		return GetDefaultObjImpl<INavLinkHostInterface>();
+	}
+
+	class UObject* AsUObject()
+	{
+		return reinterpret_cast<UObject*>(this);
+	}
+	const class UObject* AsUObject() const
+	{
+		return reinterpret_cast<const UObject*>(this);
+	}
+};
+DUMPER7_ASSERTS_INavLinkHostInterface;
+
+// Class NavigationSystem.NavLinkComponent
+// 0x0020 (0x0470 - 0x0450)
+class UNavLinkComponent final : public UPrimitiveComponent, public INavLinkHostInterface
+{
+public:
 	TArray<struct FNavigationLink>                Links;                                             // 0x0458(0x0010)(Edit, BlueprintVisible, BlueprintReadOnly, ZeroConstructor, NativeAccessSpecifierPublic)
 	uint8                                         Pad_468[0x8];                                      // 0x0468(0x0008)(Fixing Struct Size After Last Property [ Dumper-7 ])
 
@@ -685,10 +717,10 @@ DUMPER7_ASSERTS_UNavLinkComponent;
 
 // Class NavigationSystem.NavRelevantComponent
 // 0x0030 (0x00E0 - 0x00B0)
-class UNavRelevantComponent : public UActorComponent
+class UNavRelevantComponent : public UActorComponent, public INavRelevantInterface
 {
 public:
-	uint8                                         Pad_B0[0x24];                                      // 0x00B0(0x0024)(Fixing Size After Last Property [ Dumper-7 ])
+	uint8                                         Pad_B8[0x1C];                                      // 0x00B8(0x001C)(Fixing Size After Last Property [ Dumper-7 ])
 	uint8                                         bAttachToOwnersRoot : 1;                           // 0x00D4(0x0001)(BitIndex: 0x00, PropSize: 0x0001 (NoDestructor, Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected))
 	uint8                                         Pad_D5[0x3];                                       // 0x00D5(0x0003)(Fixing Size After Last Property [ Dumper-7 ])
 	class UObject*                                CachedNavParent;                                   // 0x00D8(0x0008)(ZeroConstructor, Transient, IsPlainOldData, NoDestructor, Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected)
@@ -712,12 +744,43 @@ public:
 };
 DUMPER7_ASSERTS_UNavRelevantComponent;
 
-// Class NavigationSystem.NavLinkCustomComponent
-// 0x00B0 (0x0190 - 0x00E0)
-class UNavLinkCustomComponent final : public UNavRelevantComponent
+// Class NavigationSystem.NavLinkCustomInterface
+// 0x0008 (0x0008 - 0x0000)
+class INavLinkCustomInterface
 {
 public:
-	uint8                                         Pad_E0[0x8];                                       // 0x00E0(0x0008)(Fixing Size After Last Property [ Dumper-7 ])
+	void*                                         VTable;                                            // 0x0000(0x0008)(NOT AUTO-GENERATED PROPERTY)
+
+public:
+	static class UClass* StaticClass()
+	{
+		STATIC_CLASS_IMPL("NavLinkCustomInterface")
+	}
+	static const class FName& StaticName()
+	{
+		STATIC_NAME_IMPL(L"NavLinkCustomInterface")
+	}
+	static class INavLinkCustomInterface* GetDefaultObj()
+	{
+		return GetDefaultObjImpl<INavLinkCustomInterface>();
+	}
+
+	class UObject* AsUObject()
+	{
+		return reinterpret_cast<UObject*>(this);
+	}
+	const class UObject* AsUObject() const
+	{
+		return reinterpret_cast<const UObject*>(this);
+	}
+};
+DUMPER7_ASSERTS_INavLinkCustomInterface;
+
+// Class NavigationSystem.NavLinkCustomComponent
+// 0x00B0 (0x0190 - 0x00E0)
+class UNavLinkCustomComponent final : public UNavRelevantComponent, public INavLinkCustomInterface
+{
+public:
 	uint32                                        NavLinkUserId;                                     // 0x00E8(0x0004)(ZeroConstructor, IsPlainOldData, NoDestructor, Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected)
 	uint8                                         Pad_EC[0x4];                                       // 0x00EC(0x0004)(Fixing Size After Last Property [ Dumper-7 ])
 	TSubclassOf<class UNavArea>                   EnabledAreaClass;                                  // 0x00F0(0x0008)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, Protected, UObjectWrapper, HasGetValueTypeHash, NativeAccessSpecifierProtected)
@@ -756,64 +819,6 @@ public:
 	}
 };
 DUMPER7_ASSERTS_UNavLinkCustomComponent;
-
-// Class NavigationSystem.NavLinkCustomInterface
-// 0x0000 (0x0000 - 0x0000)
-class INavLinkCustomInterface final
-{
-public:
-	static class UClass* StaticClass()
-	{
-		STATIC_CLASS_IMPL("NavLinkCustomInterface")
-	}
-	static const class FName& StaticName()
-	{
-		STATIC_NAME_IMPL(L"NavLinkCustomInterface")
-	}
-	static class INavLinkCustomInterface* GetDefaultObj()
-	{
-		return GetDefaultObjImpl<INavLinkCustomInterface>();
-	}
-
-	class UObject* AsUObject()
-	{
-		return reinterpret_cast<UObject*>(this);
-	}
-	const class UObject* AsUObject() const
-	{
-		return reinterpret_cast<const UObject*>(this);
-	}
-};
-DUMPER7_ASSERTS_INavLinkCustomInterface;
-
-// Class NavigationSystem.NavLinkHostInterface
-// 0x0000 (0x0000 - 0x0000)
-class INavLinkHostInterface final
-{
-public:
-	static class UClass* StaticClass()
-	{
-		STATIC_CLASS_IMPL("NavLinkHostInterface")
-	}
-	static const class FName& StaticName()
-	{
-		STATIC_NAME_IMPL(L"NavLinkHostInterface")
-	}
-	static class INavLinkHostInterface* GetDefaultObj()
-	{
-		return GetDefaultObjImpl<INavLinkHostInterface>();
-	}
-
-	class UObject* AsUObject()
-	{
-		return reinterpret_cast<UObject*>(this);
-	}
-	const class UObject* AsUObject() const
-	{
-		return reinterpret_cast<const UObject*>(this);
-	}
-};
-DUMPER7_ASSERTS_INavLinkHostInterface;
 
 // Class NavigationSystem.NavLinkRenderingComponent
 // 0x0000 (0x0450 - 0x0450)
@@ -933,10 +938,9 @@ DUMPER7_ASSERTS_UNavModifierComponent;
 
 // Class NavigationSystem.NavModifierVolume
 // 0x0018 (0x0270 - 0x0258)
-class ANavModifierVolume final : public AVolume
+class ANavModifierVolume final : public AVolume, public INavRelevantInterface
 {
 public:
-	uint8                                         Pad_258[0x8];                                      // 0x0258(0x0008)(Fixing Size After Last Property [ Dumper-7 ])
 	TSubclassOf<class UNavArea>                   AreaClass;                                         // 0x0260(0x0008)(Edit, BlueprintVisible, BlueprintReadOnly, ZeroConstructor, IsPlainOldData, NoDestructor, Protected, UObjectWrapper, HasGetValueTypeHash, NativeAccessSpecifierProtected)
 	bool                                          bMaskFillCollisionUnderneathForNavmesh;            // 0x0268(0x0001)(Edit, ZeroConstructor, IsPlainOldData, NoDestructor, AdvancedDisplay, Protected, HasGetValueTypeHash, NativeAccessSpecifierProtected)
 	uint8                                         Pad_269[0x7];                                      // 0x0269(0x0007)(Fixing Struct Size After Last Property [ Dumper-7 ])
@@ -961,9 +965,12 @@ public:
 DUMPER7_ASSERTS_ANavModifierVolume;
 
 // Class NavigationSystem.NavNodeInterface
-// 0x0000 (0x0000 - 0x0000)
-class INavNodeInterface final
+// 0x0008 (0x0008 - 0x0000)
+class INavNodeInterface
 {
+public:
+	void*                                         VTable;                                            // 0x0000(0x0008)(NOT AUTO-GENERATED PROPERTY)
+
 public:
 	static class UClass* StaticClass()
 	{

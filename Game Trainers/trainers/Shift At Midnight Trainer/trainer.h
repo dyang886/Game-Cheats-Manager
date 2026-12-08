@@ -123,26 +123,10 @@ private:
         float f = 0.0f;
     };
 
-    /// Every export answers "OK", "OK:<reading>" for a read, or the reason it refused, which is
-    /// passed on as it is.
-    bool invokeCheat(const char *name, CheatArgs args, std::string &message, std::string *reading = nullptr)
+    /// Lets the cheats above pass CheatArgs as a braced list; the base sends it and passes the
+    /// payload's answer on, a read's "OK:<reading>" into reading.
+    bool invokeCheat(const char *name, const CheatArgs &args, std::string &message, std::string *reading = nullptr)
     {
-        message.clear();
-
-        if (!initializeDllInjection())
-            return false;
-
-        const std::string response = invokeMethodReturn(name, args);
-        if (response == "OK")
-            return true;
-
-        if (reading && response.rfind("OK:", 0) == 0)
-        {
-            *reading = response.substr(3);
-            return true;
-        }
-
-        message = response;
-        return false;
+        return Il2CppBase::invokeCheat(name, args, message, reading);
     }
 };

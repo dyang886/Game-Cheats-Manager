@@ -12,10 +12,6 @@ public:
     // Constants
     static inline const wchar_t *moduleName = L"Unigine_x86.dll";
 
-    // Internal state trackers: the value each resource is forced to, -1 when it is not
-    int currentOilTarget = -1;
-    int currentAbilityTarget = -1;
-
     // --- CLEAN UI WRAPPERS ---
     inline bool toggleOil(bool active, int value)
     {
@@ -29,8 +25,22 @@ public:
         return setMasterResources(currentOilTarget, currentAbilityTarget);
     }
 
+protected:
+    // The hook goes with the game, and so do the targets it was forcing: a restarted game starts
+    // with neither forced, as the unticked checkboxes say.
+    void detach() override
+    {
+        currentOilTarget = -1;
+        currentAbilityTarget = -1;
+        TrainerBase::detach();
+    }
+
 private:
     static inline const std::string HOOK = "MasterResourceHook";
+
+    // The value each resource is forced to, -1 when it is not.
+    int currentOilTarget = -1;
+    int currentAbilityTarget = -1;
 
     // Hook Overview: Hijacks the engine's globally shared Sync_Component_Value read instruction (Unigine_x86.dll+90336) to intercept all resource updates.
     // Pointer Traversal: Dynamically traverses static pointer chains inside the code cave (7 levels for Oil, 3 for Upgrades) to find the player's exact HUD values.
