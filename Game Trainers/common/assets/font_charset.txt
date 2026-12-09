@@ -1,0 +1,4 @@
+Characters every trainer draws whatever its translations hold. ImGui has no font fallback: a glyph missing from the subset shows as "?".
+ !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
+简体中文
+—…

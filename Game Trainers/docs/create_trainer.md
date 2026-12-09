@@ -2,7 +2,7 @@
 
 This is the process for building a new trainer in this repo. It is written for an agent picking up a request like *"make a trainer for &lt;game&gt;"*.
 
-Build every new trainer on the **new structure** — a manifest in `CMakeLists.txt` and an option list in `main.cpp`, with everything else shared. [Rhythm Doctor Trainer](../trainers/Rhythm%20Doctor%20Trainer/) is the reference implementation and exercises every UI pattern the framework has.
+A trainer is a manifest in `CMakeLists.txt` and an option list in `main.cpp`. Everything else is shared, the window included: [common/include/TrainerApp.h](../common/include/TrainerApp.h) draws it with Dear ImGui and lays it out from the option list, so a trainer has no window code and no layout settings. [Rhythm Doctor Trainer](../trainers/Rhythm%20Doctor%20Trainer/) is the reference implementation of the folder. For each UI pattern it does not use, [`main.cpp`](#maincpp) names a trainer that does.
 
 Every folder in `trainers/` is built this way, and their `trainer.h` and payload files are the best reference you have for how to reach into a given runtime — read them freely.
 
@@ -18,6 +18,8 @@ Every folder in `trainers/` is built this way, and their `trainer.h` and payload
 python -m venv .venv
 .venv\Scripts\python -m pip install -r scripts\requirements.txt
 ```
+
+The UI needs nothing installed: Dear ImGui is vendored in `common/imgui` and draws with Direct3D 11, which Windows 10 and later have.
 
 The tools a game is researched with (decompilers, dumpers, the native toolchain) are not needed to build, only to make a new trainer. `.\scripts\setup_tools.ps1` puts them in `tools/` (gitignored). Each is pinned to a version and checked against a hash, and [Step 2](#step-2--determine-the-architecture-and-runtime-then-decide-whether-it-is-possible) lists which runtime needs which.
 
@@ -108,7 +110,7 @@ The folder name is the trainer's identity. It becomes the product name, the exec
 
 The root `CMakeLists.txt` globs `trainers/*/CMakeLists.txt`, so dropping the folder in is all the registration there is.
 
-A new-structure trainer is **seven files** (plus its payload source):
+A trainer is **seven files** (plus its payload source):
 
 ```
 trainers/<Game> Trainer/
@@ -123,6 +125,8 @@ trainers/<Game> Trainer/
 
 Nothing else belongs in the folder. `resources.rc` is generated into the build tree, the font subset is built into the build tree, and `Mono.dll` is compiled and staged there too. If you see any of those three appear in the source folder, something is wrong.
 
+`logo.jpg` is the cover, shown at the top left fitted into 200 × 300 with its aspect ratio kept. A portrait 2:3 image fills that space; a wide logo works too and just takes less height.
+
 #### `CMakeLists.txt`
 
 ```cmake
@@ -132,11 +136,6 @@ add_trainer(
     DATE            "2026.12.7"
     GAME_VERSION    "1.1.1"
     TRAINER_VERSION "1.0"
-    WINDOW          800 600
-    COLUMN_GAPS     50
-    COLUMN_ALIGN    center
-    ROW_GAP         10
-    INFO_ICON
 )
 ```
 
@@ -146,9 +145,7 @@ add_trainer(
 >
 > **In a clone, the registry is not your concern.** The script that writes it is in `scripts/maintainer/`, which is not in the public repo, so the build skips that step and leaves `gcm_trainers.json` alone. `DATE` is still required: set it all the same.
 
-`WINDOW 800 600` is what almost every trainer uses; take it as the house size and change it only if the user asks. Do not tune it to how full the window looks.
-
-Every field above is required and nothing defaults — that is deliberate, so the manifest is a complete description of the trainer. `COLUMN_GAPS` takes one value per column of options, so the number of values *is* the number of columns. The optional flags are `INFO_ICON` (needed if any option has a tooltip or lookup table), `TRANSLATION_EXTRA`, `IL2CPP_API` and `SDK_SOURCES`. The full contract, including what each runtime links and builds, is documented in [cmake/AddTrainer.cmake](../cmake/AddTrainer.cmake).
+Every field above is required and nothing defaults — that is deliberate, so the manifest is a complete description of the trainer. Nothing about the window is set here: there is no size, gap or alignment to choose, because the window is laid out from the option list (see [`main.cpp`](#maincpp)). The optional flags are `TRANSLATION_EXTRA`, `IL2CPP_API` and `SDK_SOURCES`. The full contract, including what each runtime links and builds, is documented in [cmake/AddTrainer.cmake](../cmake/AddTrainer.cmake).
 
 #### `main.cpp`
 
@@ -168,11 +165,34 @@ void register_cheats(TrainerUI &ui)
 }
 ```
 
-The canonical shape — toggles, applies, inputs, sub-rows, lookup tables, watches (a readout of something the trainer reads back from the game), toggles that exclude each other, columns and separators — is documented in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it.
+The calls — toggles, applies, inputs, sub-rows, lookup tables, watches (a readout of something the trainer reads back from the game), toggles that exclude each other, columns and separators — are specified in full at the top of [common/include/TrainerApp.h](../common/include/TrainerApp.h). Read that header before writing the list; it is the spec, and this doc will not repeat it. What each call puts on screen, and a trainer that uses it:
+
+| Call | On screen | Seen in |
+|---|---|---|
+| `ui.toggle` | a switch, for a cheat that holds while it is on; its input locks meanwhile | [Rhythm Doctor](../trainers/Rhythm%20Doctor%20Trainer/main.cpp) |
+| `ui.apply` | an Apply button, for a one-off action | [Rhythm Doctor](../trainers/Rhythm%20Doctor%20Trainer/main.cpp) |
+| `IntInput`, `FloatInput` | a fixed-width box after the label | [Rhythm Doctor](../trainers/Rhythm%20Doctor%20Trainer/main.cpp) |
+| hover text | an ⓘ mark at the end of the row | [NIMRODS](../trainers/NIMRODS%20Trainer/main.cpp) |
+| `InfoTable` | a list button at the end of the row; the row the user picks is written into the input | [Rhythm Doctor](../trainers/Rhythm%20Doctor%20Trainer/main.cpp) |
+| `ui.subToggle` | a checkbox under the option, on a tree line: a setting the option's handler reads, not a cheat of its own | [Crab Champions](../trainers/Crab%20Champions%20Trainer/main.cpp), [Geometry Dash](../trainers/Geometry%20Dash%20Trainer/main.cpp) |
+| `ui.subInput` | an input under the option, for a second value it reads | [Crab Champions](../trainers/Crab%20Champions%20Trainer/main.cpp), [PvZ Replanted](../trainers/Plants%20vs.%20Zombies_Replanted%20Trainer/main.cpp) |
+| `ui.subApply` | a second Apply button under the option, for another action on the same subject | none yet |
+| `ui.watch` | a switch whose readings show as coloured labels, after its label or one row each under it | [Shift At Midnight](../trainers/Shift%20At%20Midnight%20Trainer/main.cpp) |
+| `ui.exclusive` | switching one of the options on switches the others off | [Inotia 4](../trainers/Inotia%204%20Trainer/main.cpp) |
+| `ui.separator` | a blank gap between rows | [PvZ2 Gardendless](../trainers/PvZ2%20Gardendless%20Trainer/main.cpp) |
+| `ui.column(n)` | the options after it go to column `n` | [Crab Champions](../trainers/Crab%20Champions%20Trainer/main.cpp), [NIMRODS](../trainers/NIMRODS%20Trainer/main.cpp) |
+
+To see all of them at once, open the UI demo: `.\build_trainers.ps1 -Demo` builds and opens [demo/](../demo/main.cpp), a window with one of every call above and a pretend game behind it. Clicking it shows the states too: a refusal, a failure that arrives after the answer, readings that change, a lookup table, and a `cdp` trainer's Launch Game and game path.
+
+**The layout is the framework's.** A row is its switch or Apply button, its label, its input or reading, then its ⓘ mark or list button, each at a fixed gap. Each column is as wide as its widest row in either language, the window is sized to fit, and switching language moves nothing. A `cdp` trainer's Launch Game button, and the game's path under it, sit at the top of the window, above the first column; the option list does not include them. What you decide is which column each option goes in, and the labels:
+
+- **Fill the columns in reading order** — the first column until it is full, then the second, then the third — so that only the last column is left short. That is the placement to aim for. Columns differ in height (sub-rows sit closer together, a separator adds space), so "full" is a judgement, not a count of rows. Follow the order as the default; the user adjusts the balance case by case. The window does not rebalance columns for you: they all start level with the tallest, so a short column just leaves empty space below it.
+- **Keep an option and its sub-rows in one column.** Sub-rows hang from the option above them, so `ui.column(n)` never goes between the two.
+- **A long label widens its whole column**, and the window with it, in either language. Keep labels short and put the explanation in hover text.
 
 Two rules that come up every time:
 
-- **A label is the option's key everywhere** — the widget text, the `translations.json` entry and the handler's identity are one string. There is no second name-keyed list to keep in step.
+- **A label is the option's key everywhere** — the text shown, the `translations.json` entry and the handler's identity are one string. There is no second name-keyed list to keep in step.
 - **Decisions belong in `trainer.h`, not in the option list.** If a sub-toggle means "ignore the number in the box", the handler passes both values through and `trainer.h` resolves what that combination means. `main.cpp` only reports what the widgets say.
 
 #### `trainer.h`
@@ -183,7 +203,7 @@ When you trace the game's logic, **take the clean path**. If flipping a private 
 
 **The trainer and the game each outlive runs of the other.** The user may quit and relaunch the game while the trainer stays open, or close the trainer and reopen it while the game keeps running, and both have to work. The framework covers what it can see:
 - it attaches to the next run of the game;
-- it unticks every option when the game instance changes;
+- it switches every option off when the game instance changes;
 - a reopened trainer takes over the payload the last one left in the game.
 
 What it cannot see is state your `Trainer` keeps about one run of the game, such as a value a hook is forcing or a cached address. Reset that in an override of `detach()`, which every base calls when its game goes away — see [Oil Rush](../trainers/Oil%20Rush%20Trainer/trainer.h). A payload's own state survives a trainer restart, so its setup, such as `Initialize()`, must be safe to run twice.
@@ -209,7 +229,7 @@ For `il2cpp` and `ue`, the payload's `IL2CPP.cpp` or `UE.cpp` includes [common/i
 
 **Some games stop running frames when they lose focus,** and the trainer has the focus whenever it is clicked. A Unity game with *Run In Background* turned off is one; `Application.runInBackground` cannot simply be switched on, because the game never sets it and its setter is stripped. So a cheat cannot assume the game will run it now. `RunCheat` (`gcm::RunCheat` in a native payload) handles both cases with one rule:
 - **The game is running frames:** it picks the cheat up within a few frames, and the trainer waits for the outcome.
-- **The game has stopped:** nothing has picked the cheat up after 300 ms. The trainer is answered OK at once and the cheat runs when the game resumes. If it refuses then, the trainer shows the refusal as soon as it arrives, in the alert the click would have had, and unticks the toggle. Its taskbar button flashes if the game is in front.
+- **The game has stopped:** nothing has picked the cheat up after 300 ms. The trainer is answered OK at once and the cheat runs when the game resumes. If it refuses then, the trainer shows the refusal as soon as it arrives, in the alert the click would have had, and switches the toggle off. Its taskbar button flashes if the game is in front.
 
 Write the cheats to suit that:
 - **A cheat that holds a value or a switch** records it in a field and applies it when the game is ready, and `Tick()` (a frame hook, in a native payload) keeps applying it every frame. It does not refuse because no save is loaded yet; it takes effect once one is. This also keeps it in force across scene loads, deaths and new objects. See God Mode and Freeze Time in [DREDGE](../trainers/DREDGE%20Trainer/Mono.cs). If that upkeep throws, the trainer shows "A cheat stopped working." with the reason, once for each different reason. A native payload reports it with `gcm::ReportFrameFailure`.
@@ -241,18 +261,20 @@ Every path through a payload entry point answers exactly once: `RunCheat` and `g
 
 ### Step 5 — Translations
 
-`translations.json` has an `en_US` and a `zh_CN` object, and **every user-visible string needs an entry in both**. The embedded font is subsetted to exactly the glyphs this file uses, so a string that is missing here renders as blanks even if it reaches the screen.
+`translations.json` has an `en_US` and a `zh_CN` object, and **every user-visible string needs an entry in both**. A key that a language lacks is shown as the key itself, in English. The embedded font is a subset: the characters of this file, of the files listed in `TRANSLATION_EXTRA`, and of [common/assets/font_charset.txt](../common/assets/font_charset.txt), which holds ASCII and what the framework draws itself. Any other character draws as `?`.
 
 Beyond your own option labels, the framework itself needs these keys:
 
 ```
-"English"  "简体中文"  "<Display Name>"  "Apply"
+"<Display Name>"  "Apply"
 "Process Name:"  "Process ID:"
 "Please run the game first."
 "Failed to activate."  "Failed to activate / deactivate."
 ```
 
-`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`. A trainer with a payload (`mono`, `il2cpp`, `ue`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `cdp` trainer opens its first column with a Launch Game row of its own, so it also needs `"Launch Game"` and `"Failed to launch game."`, and, when it launches the game from a path rather than through Steam, `"Game Path:"`, `"Select Game Executable"` and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
+The language switch shows "English" and "简体中文" as they are, so they need no entries.
+
+`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
 
 ---
 
@@ -282,7 +304,7 @@ Then confirm the source folder is still clean — `git status` should show your 
 
 > ### ⚠ Do not run the trainer
 >
-> A clean build is where your verification ends. **Do not launch the trainer, do not screenshot it, and do not tune the window size or layout against what you see** — hand all of that to the user.
+> A clean build is where your verification ends. **Do not launch the trainer or screenshot it** — hand that to the user. There is no layout to tune in any case: the window lays itself out from the option list.
 >
 > Running it proves very little anyway: trainers embed `requireAdministrator`, so they run elevated, and synthetic input from a non-elevated shell is blocked by UIPI. You cannot click a widget, and nothing happening tells you nothing about your code.
 >
@@ -300,9 +322,9 @@ Then confirm the source folder is still clean — `git status` should show your 
 4. Dump tool run, artifacts left inside the game's install directory
 5. Folder created with the seven files, named `<Game Name> Trainer`, `_` for any `": "`
 6. Manifest complete — every required field explicit, `DATE` today's
-7. `main.cpp` is the option list only; decisions live in `trainer.h`
+7. `main.cpp` is the option list only; decisions live in `trainer.h`; columns filled in reading order, no option split from its sub-rows
 8. Every failure path carries its real reason through to the alert
 9. `translations.json` complete in both languages, framework keys included
 10. Debug and Release both build; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
-11. `mono` → the dispatcher and *Running cheats* section copied unchanged from Rhythm Doctor, held settings applied in `Tick()`, `Mono.csproj` targets the game's .NET level, and the build's payload check passed (where it was skipped: the report says the payload was not checked)
-12. Trainer not launched; layout and behaviour handed to the user to confirm
+11. `mono` → `Mono.cs` holds only the cheats, with `MonoPayload.cs` linked rather than copied; held settings applied in `Tick()`; `Mono.csproj` targets the game's .NET level; the build's payload check passed (where it was skipped: the report says the payload was not checked)
+12. Trainer not launched; it is handed to the user to try against the game

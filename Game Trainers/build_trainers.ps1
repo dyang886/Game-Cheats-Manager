@@ -2,6 +2,8 @@
 # Discovers trainers from trainers/*/CMakeLists.txt, each one add_trainer() call. The name is the
 # folder's, the CMake target is the folder with every other character than A-Z, a-z, 0-9 and _
 # turned into _, and the platform is the manifest's ARCH.
+#
+# -Demo builds and opens the UI demo instead (demo/): every widget at once, with no game.
 
 param(
     [string]$Trainer = "",
@@ -11,7 +13,8 @@ param(
 
     [switch]$All,
     [switch]$Run,
-    [switch]$List
+    [switch]$List,
+    [switch]$Demo
 )
 
 $ErrorActionPreference = "Stop"
@@ -273,6 +276,23 @@ function Build-Trainer {
     }
 }
 
+function Build-Demo {
+    Write-Host "=== Build UI Demo ===" -ForegroundColor Cyan
+    Write-Host "Configuration: $Configuration"
+    Write-Host ""
+
+    Configure-Build "x64"
+
+    cmake --build "$buildDir" --target UI_Demo --config $Configuration --parallel
+    if ($LASTEXITCODE -ne 0) {
+        throw "Build failed for the UI demo."
+    }
+
+    $exePath = Join-Path $buildDir "demo\$Configuration\UI Demo.exe"
+    Write-Host "Running $exePath" -ForegroundColor Green
+    & $exePath
+}
+
 function Build-ForArchitecture {
     param(
         [string]$Architecture,
@@ -406,6 +426,11 @@ function Write-BuildSummary {
             Write-Host "    all errors: $relative" -ForegroundColor DarkGray
         }
     }
+}
+
+if ($Demo) {
+    Build-Demo
+    return
 }
 
 $trainers = @(Get-Trainers | Sort-Object @{ Expression = { if ($_.Architecture -eq "x64") { 0 } else { 1 } } }, Name)

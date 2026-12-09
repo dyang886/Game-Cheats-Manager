@@ -10,6 +10,9 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/AddTrainer.cmake)
 
 add_subdirectory(common)
 
+# The UI demo: every widget at once, with no game (demo/CMakeLists.txt). Not a trainer.
+add_subdirectory(demo)
+
 # Determine current platform
 if(CMAKE_GENERATOR_PLATFORM STREQUAL "x64" OR CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(CURRENT_PLATFORM "x64")

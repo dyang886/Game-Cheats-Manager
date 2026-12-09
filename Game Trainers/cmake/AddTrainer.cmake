@@ -8,11 +8,6 @@
 #       DATE            "2026.12.7"
 #       GAME_VERSION    "1.1.1"
 #       TRAINER_VERSION "1.0"
-#       WINDOW          800 600
-#       COLUMN_GAPS     80
-#       COLUMN_ALIGN    center
-#       ROW_GAP         8
-#       INFO_ICON
 #   )
 #
 # Everything above is required. Nothing defaults, on purpose: a default would let a trainer inherit
@@ -25,21 +20,12 @@
 #                    REGISTRY below.
 #   GAME_VERSION     version of the game this trainer was built against
 #   TRAINER_VERSION  version of the trainer itself
-#   WINDOW           window width and height
-#   COLUMN_GAPS      one value per column of options, so the number of values is the number of
-#                    columns. The first is the gap between the cover image and the first column,
-#                    and each one after it is the gap before the column it belongs to. A column is
-#                    as wide as its widest row in the current language, and the width left over
-#                    goes after the last column, so each gap is exactly the space you see - the
-#                    window's width does not change it.
-#   COLUMN_ALIGN     top or center: where a column's options sit vertically when they do not fill
-#                    its height. One value for the whole window; per-column would look broken.
-#                    register_cheats() picks a column with ui.column(n), defaulting to the first.
-#   ROW_GAP          vertical space between one option row and the next.
+#
+# The window has no settings: TrainerApp.h sizes it to the cover and the columns register_cheats()
+# fills (ui.column(n)), each column as wide as its widest row in any language.
 #
 # Optional, and meaningful by their absence:
 #
-#   INFO_ICON          embeds the info tooltip icon. Opt-in: info.png is ~165 KB.
 #   TRANSLATION_EXTRA  further files whose text the font subset has to cover, for strings that do
 #                      not appear in translations.json
 #   IL2CPP_API         RUNTIME il2cpp only: also compile common/include/il2cpp/il2cpp.cpp. Leave off
@@ -83,9 +69,9 @@
 
 function(add_trainer)
     cmake_parse_arguments(ARG
-        "INFO_ICON;IL2CPP_API"
-        "ARCH;RUNTIME;DATE;GAME_VERSION;TRAINER_VERSION;COLUMN_ALIGN;ROW_GAP"
-        "WINDOW;COLUMN_GAPS;SDK_SOURCES;TRANSLATION_EXTRA"
+        "IL2CPP_API"
+        "ARCH;RUNTIME;DATE;GAME_VERSION;TRAINER_VERSION"
+        "SDK_SOURCES;TRANSLATION_EXTRA"
         ${ARGN})
 
     set(TRAINER_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -97,9 +83,13 @@ function(add_trainer)
     # translations.json key use the real name.
     string(REPLACE "_" ": " TRAINER_DISPLAY_NAME "${TRAINER_NAME}")
 
-    # Validate the manifest.
-    # DEFINED, not truthiness: CMake reads "0" as false, which would reject a gap or version of "0".
-    foreach(required ARCH RUNTIME DATE GAME_VERSION TRAINER_VERSION WINDOW COLUMN_GAPS COLUMN_ALIGN ROW_GAP)
+    # Validate the manifest. A word add_trainer() does not take - a misspelling, or a setting it has
+    # dropped - is an error rather than a value swallowed by the argument before it.
+    if(ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "add_trainer(): unknown arguments for ${TRAINER_NAME}: ${ARG_UNPARSED_ARGUMENTS}")
+    endif()
+    # DEFINED, not truthiness: CMake reads "0" as false, which would reject a version of "0".
+    foreach(required ARCH RUNTIME DATE GAME_VERSION TRAINER_VERSION)
         if(NOT DEFINED ARG_${required} OR ARG_${required} STREQUAL "")
             message(FATAL_ERROR "add_trainer(): ${required} is required for ${TRAINER_NAME}")
         endif()
@@ -125,26 +115,6 @@ function(add_trainer)
         message(FATAL_ERROR
             "add_trainer(): unsupported RUNTIME '${ARG_RUNTIME}' (expected: none, mono, il2cpp, ue, cdp)")
     endif()
-
-    list(LENGTH ARG_WINDOW WINDOW_PARTS)
-    if(NOT WINDOW_PARTS EQUAL 2)
-        message(FATAL_ERROR "add_trainer(): WINDOW takes a width and a height, got '${ARG_WINDOW}'")
-    endif()
-    list(GET ARG_WINDOW 0 WINDOW_W)
-    list(GET ARG_WINDOW 1 WINDOW_H)
-
-    # Mapped here so an unknown alignment fails at configure time rather than in the compiler.
-    if(ARG_COLUMN_ALIGN STREQUAL "top")
-        set(COLUMN_ALIGN_TOKEN "ColumnAlign::Top")
-    elseif(ARG_COLUMN_ALIGN STREQUAL "center")
-        set(COLUMN_ALIGN_TOKEN "ColumnAlign::Center")
-    else()
-        message(FATAL_ERROR
-            "add_trainer(): unknown COLUMN_ALIGN '${ARG_COLUMN_ALIGN}' (expected: top, center)")
-    endif()
-
-    # A comma-separated initialiser, so the array length is the column count and nothing is parsed.
-    string(REPLACE ";" "," COLUMN_GAPS_INIT "${ARG_COLUMN_GAPS}")
 
     # An option that means nothing for this runtime is an error, not a silent no-op.
     if(ARG_IL2CPP_API AND NOT ARG_RUNTIME STREQUAL "il2cpp")
@@ -177,6 +147,9 @@ function(add_trainer)
         get_filename_component(extra "${extra}" ABSOLUTE BASE_DIR "${TRAINER_DIR}")
         list(APPEND FONT_INPUTS "${extra}")
     endforeach()
+    # ImGui has no font fallback and draws "?" for a glyph the subset lacks, so it also gets ASCII and
+    # the language switch's text, whatever the translations hold.
+    list(APPEND FONT_INPUTS "${CMAKE_SOURCE_DIR}/common/assets/font_charset.txt")
     add_custom_command(
         OUTPUT "${FONT_OUTPUT}"
         COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
@@ -333,15 +306,12 @@ function(add_trainer)
     string(APPEND RC_CONTENT "LOGO_IMG RCDATA \"${TRAINER_DIR}/logo.jpg\"\n")
     string(APPEND RC_CONTENT "TRANSLATION_JSON RCDATA \"${TRAINER_DIR}/translations.json\"\n")
     string(APPEND RC_CONTENT "FONT_TTF RCDATA \"${FONT_OUTPUT}\"\n")
-    if(ARG_INFO_ICON)
-        string(APPEND RC_CONTENT "INFO_IMG RCDATA \"${CMAKE_SOURCE_DIR}/common/assets/info.png\"\n")
-    endif()
     string(APPEND RC_CONTENT "${RC_EXTRA}")
     file(WRITE "${RC_FILE}" "${RC_CONTENT}")
 
     # Executable.
     add_executable(${GAME_NAME} "${TRAINER_DIR}/main.cpp" "${RC_FILE}")
-    target_link_libraries(${GAME_NAME} PRIVATE Common ${TRAINER_LIBS})
+    target_link_libraries(${GAME_NAME} PRIVATE Common ImGui ${TRAINER_LIBS})
     add_dependencies(${GAME_NAME} ${TRAINER_DEPS})
     set_target_properties(${GAME_NAME} PROPERTIES
         WIN32_EXECUTABLE $<$<NOT:$<CONFIG:Debug>>:ON>
@@ -353,12 +323,10 @@ function(add_trainer)
         TRAINER_APP_NAME="${TRAINER_DISPLAY_NAME}"
         TRAINER_APP_GAME_VERSION="${ARG_GAME_VERSION}"
         TRAINER_APP_TRAINER_VERSION="${ARG_TRAINER_VERSION}"
-        TRAINER_APP_WIDTH=${WINDOW_W}
-        TRAINER_APP_HEIGHT=${WINDOW_H}
-        TRAINER_APP_COLUMN_GAPS=${COLUMN_GAPS_INIT}
-        TRAINER_APP_COLUMN_ALIGN=${COLUMN_ALIGN_TOKEN}
-        TRAINER_APP_ROW_GAP=${ARG_ROW_GAP}
     )
+    # A windowed (non-Debug) build has no WinMain: the CRT's console entry point calls main() there
+    # too, and Debug keeps its console for std::cout and std::cerr.
+    target_link_options(${GAME_NAME} PRIVATE $<$<NOT:$<CONFIG:Debug>>:/ENTRY:mainCRTStartup>)
     set_source_files_properties("${RC_FILE}" PROPERTIES
         LANGUAGE RC
         OBJECT_DEPENDS "${RC_DEPENDS}"
