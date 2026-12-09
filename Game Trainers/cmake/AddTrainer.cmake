@@ -67,6 +67,10 @@
 # Debug builds leave the registry alone. The step runs on every Release build, up to date or not,
 # so a DATE bump alone is enough to record.
 
+# GCM's own logo.ico and logo.png, from the app's src/assets one level up: every trainer's icon, and
+# the UI demo's icon and cover (demo/CMakeLists.txt).
+get_filename_component(GCM_ASSETS_DIR "${CMAKE_SOURCE_DIR}/../src/assets" ABSOLUTE)
+
 function(add_trainer)
     cmake_parse_arguments(ARG
         "IL2CPP_API"
@@ -302,7 +306,7 @@ function(add_trainer)
 
     # Resource script: absolute paths, since it lives in the build tree, not beside what it names.
     set(RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/resources.rc")
-    set(RC_CONTENT "APP_ICON ICON \"${CMAKE_SOURCE_DIR}/common/assets/logo.ico\"\n")
+    set(RC_CONTENT "APP_ICON ICON \"${GCM_ASSETS_DIR}/logo.ico\"\n")
     string(APPEND RC_CONTENT "LOGO_IMG RCDATA \"${TRAINER_DIR}/logo.jpg\"\n")
     string(APPEND RC_CONTENT "TRANSLATION_JSON RCDATA \"${TRAINER_DIR}/translations.json\"\n")
     string(APPEND RC_CONTENT "FONT_TTF RCDATA \"${FONT_OUTPUT}\"\n")

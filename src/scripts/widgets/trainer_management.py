@@ -103,8 +103,15 @@ class TrainerManagementDialog(QDialog):
         column1 = QVBoxLayout()
         columns.addLayout(column1, stretch=2)
 
-        logoLabel = create_image_label("assets/logo_trainer.png", 130, alignment=Qt.AlignmentFlag.AlignCenter)
-        column1.addWidget(logoLabel)
+        logoLabel = create_image_label("assets/logo.png", 130, alignment=Qt.AlignmentFlag.AlignCenter)
+        if settings["theme"] == "light":
+            logoLabel.setStyleSheet("""
+                border: 2px solid black;
+                border-radius: 22px;
+                padding: -2px;
+            """)
+        # Centered at its own size, so the light theme's border hugs the logo, not the whole column
+        column1.addWidget(logoLabel, alignment=Qt.AlignmentFlag.AlignCenter)
 
         column2 = QVBoxLayout()
         column2.setSpacing(15)

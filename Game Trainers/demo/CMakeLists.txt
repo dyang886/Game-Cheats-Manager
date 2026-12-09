@@ -7,7 +7,8 @@
 #   cmake --build build --target UI_Demo             builds it, into build/demo/<config>/
 #
 # Its build mirrors add_trainer()'s executable steps (cmake/AddTrainer.cmake) with the parts a
-# trainer needs for its game left out. The cover is GCM's own logo.
+# trainer needs for its game left out. The icon and cover are GCM's own logo (GCM_ASSETS_DIR, set in
+# cmake/AddTrainer.cmake).
 
 set(DEMO_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/staged")
@@ -35,8 +36,8 @@ add_custom_target(UI_Demo_SubsetFont DEPENDS "${FONT_OUTPUT}")
 
 set(RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/resources.rc")
 file(WRITE "${RC_FILE}"
-    "APP_ICON ICON \"${CMAKE_SOURCE_DIR}/common/assets/logo.ico\"\n"
-    "LOGO_IMG RCDATA \"${CMAKE_SOURCE_DIR}/common/assets/logo.png\"\n"
+    "APP_ICON ICON \"${GCM_ASSETS_DIR}/logo.ico\"\n"
+    "LOGO_IMG RCDATA \"${GCM_ASSETS_DIR}/logo.png\"\n"
     "TRANSLATION_JSON RCDATA \"${DEMO_DIR}/translations.json\"\n"
     "FONT_TTF RCDATA \"${FONT_OUTPUT}\"\n"
 )
