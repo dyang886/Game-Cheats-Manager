@@ -578,6 +578,7 @@ constexpr float UI_COVER_H = 300;
 constexpr float UI_STATUS_GAP = 16;     // between the cover and the process status under it
 constexpr float UI_STATUS_HEIGHT = 82;  // the status's three lines
 constexpr float UI_TABLE_SCROLLBAR_SIZE = 16;
+constexpr float UI_TABLE_MAX_HEIGHT = 500; // a lookup table's window, which shrinks to fewer rows
 
 /// The smallest the window's client area gets. Width a layout does not need goes to the right; height
 /// it does not need is shared above and below the columns of options.
@@ -666,6 +667,9 @@ static void apply_style(float scale)
     c[ImGuiCol_ScrollbarGrab] = hex(0x3A3A3A);
     c[ImGuiCol_ScrollbarGrabHovered] = hex(0x4A4A4A);
     c[ImGuiCol_ScrollbarGrabActive] = hex(0x5A5A5A);
+    c[ImGuiCol_ResizeGrip] = hex(0xFFFFFF, 0.06f); // a lookup table's corner, grey like its scrollbar
+    c[ImGuiCol_ResizeGripHovered] = hex(0xFFFFFF, 0.16f);
+    c[ImGuiCol_ResizeGripActive] = hex(0xFFFFFF, 0.24f);
     c[ImGuiCol_CheckMark] = theme::accent;
     c[ImGuiCol_SliderGrab] = theme::accent;
     c[ImGuiCol_SliderGrabActive] = theme::accent_hover;
@@ -2663,23 +2667,36 @@ static void draw_main_window()
     ImGui::End();
 }
 
-/// The open lookup tables, each a window inside the trainer's, centred on it when it opens. Clicking
-/// a row writes its first field into the input; double-clicking also closes the window.
+/// The open lookup tables, each a window inside the trainer's, centred on it when it opens and sized
+/// to its columns and rows, up to UI_TABLE_MAX_HEIGHT; past that it scrolls. Clicking a row writes
+/// its first field into the input; double-clicking also closes the window.
 static void draw_info_tables()
 {
     const ImGuiViewport *viewport = ImGui::GetMainViewport();
+    const ImGuiStyle &style = ImGui::GetStyle();
     for (size_t i = 0; i < g_info_tables.size(); ++i)
     {
         InfoTableData *table = g_info_tables[i];
         if (!table->open)
             continue;
 
-        float list_w = UI_TABLE_SCROLLBAR_SIZE;
+        // Its size as it appears, in pixels: the header and every row, plus the title bar and the
+        // window's padding, with room for the scrollbar only when the rows need one. Never narrower
+        // than its title and close button.
+        const char *title_text = t(table->titleKey);
+        const float row = ImGui::GetTextLineHeight() + style.CellPadding.y * 2;
+        const float rows_h = row * static_cast<float>(table->items.size() + 1);
+        // 2 pixels spare, so rounding at any DPI cannot leave the rows a pixel short of fitting and
+        // put up a scrollbar for it.
+        const float chrome_h = ImGui::GetFrameHeight() + style.WindowPadding.y * 2 + 2.0f;
+        const float max_h = ImMin(px(UI_TABLE_MAX_HEIGHT), viewport->Size.y - px(20));
+        float list_w = chrome_h + rows_h > max_h ? UI_TABLE_SCROLLBAR_SIZE : 0.0f;
         for (int width : table->widths)
             list_w += static_cast<float>(width);
-        const ImVec2 size(ImMin(px(list_w) + ImGui::GetStyle().WindowPadding.x * 2, viewport->Size.x - px(20)),
-                          ImMin(px(500), viewport->Size.y - px(20)));
-        ImGui::SetNextWindowSize(size, ImGuiCond_Appearing);
+        const float title_w = ImGui::CalcTextSize(title_text).x + style.FramePadding.x * 4 + ImGui::GetFrameHeight();
+        const float w = ImMax(px(list_w), title_w) + style.WindowPadding.x * 2;
+        ImGui::SetNextWindowSize(ImVec2(ImMin(w, viewport->Size.x - px(20)), ImMin(chrome_h + rows_h, max_h)),
+                                 ImGuiCond_Appearing);
         ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         if (table->raise)
         {
@@ -2687,7 +2704,7 @@ static void draw_info_tables()
             table->raise = false;
         }
 
-        const std::string title = std::string(t(table->titleKey)) + "###lookup" + std::to_string(i);
+        const std::string title = std::string(title_text) + "###lookup" + std::to_string(i);
         bool open = true;
         if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
         {
@@ -2699,8 +2716,17 @@ static void draw_info_tables()
                 ImGui::TableSetupScrollFreeze(0, 1);
                 for (int c = 0; c < columns; ++c)
                     ImGui::TableSetupColumn(t(table->columns[c]), ImGuiTableColumnFlags_WidthFixed,
-                                            c < static_cast<int>(table->widths.size()) ? px(static_cast<float>(table->widths[c])) - ImGui::GetStyle().CellPadding.x * 2 : 0.0f);
-                ImGui::TableHeadersRow();
+                                            c < static_cast<int>(table->widths.size()) ? px(static_cast<float>(table->widths[c])) - style.CellPadding.x * 2 : 0.0f);
+
+                // The column names as labels, dim like the window's other labels: not
+                // TableHeadersRow(), whose headers are buttons - lit on hover and press - for sorting
+                // and reordering, which these tables do not do.
+                ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+                ImGui::PushStyleColor(ImGuiCol_Text, theme::text_dim);
+                for (int c = 0; c < columns; ++c)
+                    if (ImGui::TableSetColumnIndex(c))
+                        ImGui::TextUnformatted(t(table->columns[c]));
+                ImGui::PopStyleColor();
 
                 ImGuiListClipper clipper;
                 clipper.Begin(static_cast<int>(table->items.size()));
@@ -3152,6 +3178,11 @@ int main(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+
+    // A Debug build's output, redirected to a file while an agent tests the trainer
+    // (scripts/trainer_making/start_trainer.ps1), is written line by line rather than when the
+    // buffer fills; a console shows it the same either way.
+    std::cout << std::unitbuf;
 
     Trainer trainer;
     load_language();

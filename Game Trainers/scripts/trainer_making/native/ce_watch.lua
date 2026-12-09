@@ -1,4 +1,5 @@
--- Persistent hardware-breakpoint watches for Cheat Engine, driven through scripts/native/ce_mcp.py.
+-- Persistent hardware-breakpoint watches for Cheat Engine, driven through
+-- scripts/trainer_making/native/ce_mcp.py.
 --
 -- CheatEngine.Mcp's own capture jobs expire after at most 300 s, which is shorter than a round trip
 -- with a human doing something in the game. These watches last until gcmUnwatch() and log each

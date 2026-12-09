@@ -334,7 +334,7 @@ protected:
 
     /// The address a site names, or 0 with the reason on stderr. An AOB is matched against executable
     /// memory only - inside its module, or anywhere for a null module - and the first match wins;
-    /// scripts/native/verify_aobs.py checks offline that a signature matches exactly once.
+    /// scripts/trainer_making/native/verify_aobs.py checks offline that a signature matches exactly once.
     uintptr_t findCode(const CodeSite &site)
     {
         if (site.signature.empty())

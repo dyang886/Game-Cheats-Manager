@@ -1,16 +1,17 @@
 """RTTI-aware inspection of the attached game through Cheat Engine (see docs/native_trainer_discovery.md).
 
-Reads the class map scripts/native/recon.py wrote (gcm_dump/recon.json beside the game exe) and
-answers the questions the discovery loop keeps asking:
+Reads the class map recon.py wrote (gcm_dump/recon.json beside the game exe) and answers the
+questions the discovery loop keeps asking. Each command is run as
+python scripts/trainer_making/native/ce_inspect.py <recon.json> <command> ...
 
-    python scripts/native/ce_inspect.py <recon.json> instances <Class> [<Class> ...]
+    instances <Class> [<Class> ...]
         every live object of a class, found by scanning writable memory for its vtable pointer
-    python scripts/native/ce_inspect.py <recon.json> dump <hex-address> <hex-size>
+    dump <hex-address> <hex-size>
         pointer-sized slots as hex / int / float, naming vtables and code by module+offset and
         marking other readable addresses as pointers
-    python scripts/native/ce_inspect.py <recon.json> vtables <Class> [<Class> ...]
+    vtables <Class> [<Class> ...]
         the classes' vtables side by side; '*' marks slots that differ (overrides)
-    python scripts/native/ce_inspect.py <recon.json> disasm <hex-rva-start> <hex-rva-end> <out.asm>
+    disasm <hex-rva-start> <hex-rva-end> <out.asm>
         a module range disassembled to a file, one "module+RVA  bytes  text" line per instruction
 
 The module is the file recon.json was made from - the exe, or a DLL that holds the game's code -

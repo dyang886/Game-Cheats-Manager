@@ -1,14 +1,18 @@
 """Check every AOB signature in a native trainer against the game's modules on disk.
 
-    python -I scripts/native/verify_aobs.py "trainers/<Game> Trainer" "<game dir>/<Game>.exe" [<module> ...]
+    python -I scripts/trainer_making/native/verify_aobs.py "trainers/<Game> Trainer" \n        "<game dir>/<Game>.exe" [<module> ...]
 
 TrainerBase::findCode takes a signature's first match in the module's executable memory, so a
 signature that matches nothing breaks its cheat and one that matches more than once may hook the
 wrong place. This rebuilds each module's mapped image from its file and counts each signature in
 all of it - stricter than findCode, which sees only the executable part - so it catches a game
 update without launching anything. Pass every module the trainer's signatures live in (the exe and
-any DLLs); a signature has to match exactly once across them. It only works for code that is not
-packed on disk; scripts/native/recon.py says whether it is.
+any DLLs); a signature has to match exactly once across them.
+
+Code that is packed on disk (recon.py says whether it is) only exists in the running game, so for
+such a module pass a dump of it instead: its bytes from its base to base + SizeOfImage,
+which is already the mapped image. A file exactly SizeOfImage long is read as one; how to write it
+is in docs/native_trainer_discovery.md. A dump checks the build that was running when it was made.
 
 Signatures are the string literals in trainer.h that read as an AOB ("8B 40 ?? ..."), as
 CodeSite::aob takes them; adjacent literals are joined, as C++ joins them.
@@ -50,6 +54,8 @@ def mapped_image(exe):
     opt = pe + 24
     size_of_image = struct.unpack_from("<I", data, opt + 56)[0]
     size_of_headers = struct.unpack_from("<I", data, opt + 60)[0]
+    if len(data) == size_of_image:
+        return data  # a dump from the running game, already mapped
     image = bytearray(size_of_image)
     image[:size_of_headers] = data[:size_of_headers]
     for i in range(count):

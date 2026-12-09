@@ -1,4 +1,4 @@
--- Field recorder for Cheat Engine, driven through scripts/native/ce_mcp.py.
+-- Field recorder for Cheat Engine, driven through scripts/trainer_making/native/ce_mcp.py.
 --
 -- Samples a memory region on a CE timer and logs, per dword, every value it changes to. Recording
 -- runs until stopped, so someone can play through a sequence ("jump, land, double jump") while

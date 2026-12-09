@@ -2,7 +2,7 @@
 # see docs/native_trainer_discovery.md. .\scripts\setup_tools.ps1 -Only native prepares it: .NET 10 and
 # the plugin in tools/native/ (gitignored), and the plugin hook in Cheat Engine's autorun folder.
 #
-#   .\scripts\native\ce_start.ps1
+#   .\scripts\trainer_making\native\ce_start.ps1
 #
 # The Cheat Engine is the one setup chose (tools/native/cheat_engine.json). Everything here is set for
 # this launch only, so starting Cheat Engine any other way is unchanged: the hook finds no
@@ -10,7 +10,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$nativeDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "tools\native"
+$nativeDir = Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")) "tools\native"   # the repo root's tools/
 $dotnetDir = Join-Path $nativeDir "dotnet"
 $mcpDir = Join-Path $nativeDir "CheatEngine.Mcp"
 $plugin = Join-Path $mcpDir "CheatEngine.Mcp.dll"

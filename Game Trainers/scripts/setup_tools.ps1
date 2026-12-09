@@ -265,16 +265,18 @@ function Install-Dumper7 {
 # --- Native: .NET 10, CheatEngine.Mcp, and the user's own Cheat Engine ----------------------------
 
 $nativeDir = Join-Path $toolsDir "native"
-# The Cheat Engine set up last, which scripts/native/ce_start.ps1 starts, and whether the user chose it.
+# The Cheat Engine set up last, which scripts/trainer_making/native/ce_start.ps1 starts, and whether
+# the user chose it.
 $cheatEngineFile = Join-Path $nativeDir "cheat_engine.json"
 
 # Goes into Cheat Engine's autorun folder. It loads the plugin only for a Cheat Engine that
-# scripts/native/ce_start.ps1 started, which names the plugin in GCM_CE_MCP_PLUGIN; every other launch
-# finds no variable, and the script does nothing.
+# scripts/trainer_making/native/ce_start.ps1 started, which names the plugin in GCM_CE_MCP_PLUGIN;
+# every other launch finds no variable, and the script does nothing.
 $autorunLua = @'
 -- Written by Game Trainers' scripts/setup_tools.ps1. Loads the CheatEngine.Mcp plugin only when
--- GCM_CE_MCP_PLUGIN names it, which Game Trainers' scripts/native/ce_start.ps1 sets for the Cheat
--- Engine it starts; any other launch of Cheat Engine skips it. Deleting this file removes the hook.
+-- GCM_CE_MCP_PLUGIN names it, which Game Trainers' scripts/trainer_making/native/ce_start.ps1 sets
+-- for the Cheat Engine it starts; any other launch of Cheat Engine skips it. Deleting this file
+-- removes the hook.
 local dll = os.getenv('GCM_CE_MCP_PLUGIN')
 if dll ~= nil and dll ~= '' then
   if loadPlugin(dll) == nil then
@@ -454,7 +456,7 @@ function Install-Native {
     Install-DotNet
     Install-CheatEngineMcp
     $ceDir = Connect-CheatEngine
-    return "tools\native, with the Cheat Engine in $ceDir - start it with .\scripts\native\ce_start.ps1"
+    return "tools\native, with the Cheat Engine in $ceDir - start it with .\scripts\trainer_making\native\ce_start.ps1"
 }
 
 # --- Run -----------------------------------------------------------------------------------------

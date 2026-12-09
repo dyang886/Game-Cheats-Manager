@@ -1,0 +1,142 @@
+// Lua runner for an x86 game: runs the chunk lua_run.py leaves in gcm_script on the game's own
+// thread, from a call the game makes every frame, the way the game runs its own scripts - so the
+// chunk can call every function the game's scripts can. lua_run.py install fills in the <...> from
+// a runner.json and applies it in Cheat Engine; see docs/native_trainer_discovery.md, "Lua".
+//
+// The same cave, built with CaveBuilder, is what a Lua trainer ships: see
+// trainers/Angry Birds Space Trainer/trainer.h (installRunner).
+//
+// <SITE>        the hooked instruction(s): a point the game passes every frame, on the thread its
+//               Lua state belongs to, with the state at hand
+// <ORIGINAL>    the bytes the jump replaces (read from the game), replayed after the runner and
+//               put back on [DISABLE]
+// <NOPS>        one nop for each of those bytes past the jump's five
+// <STATE>       instructions that leave the lua_State* in ebx, from the registers at the site
+// <GETTOP> <SETTOP> <TOLSTRING> <PCALL> <LOADBUFFER>   the C API, module+offset, all cdecl
+// <PCALL_EXTRA> <LOADBUFFER_EXTRA>   the extra arguments of Lua 5.2+'s lua_pcallk (ctx, k) and
+//               luaL_loadbufferx (mode), pushed as 0; empty for 5.1
+//
+// Script space is 12 KB (gcm_script, 0x3000 bytes) and the reply 4 KB: luaL_loadbuffer reads as
+// many bytes as it is told, so lua_run.py refuses a longer chunk.
+
+[ENABLE]
+alloc(gcm_runner,4096)
+alloc(gcm_data,64)
+alloc(gcm_reply,4096)
+alloc(gcm_script,12288)
+label(gcm_pending)
+label(gcm_busy)
+label(gcm_done)
+label(gcm_status)
+label(gcm_length)
+label(gcm_chunkname)
+label(gcm_result)
+label(gcm_copy)
+label(gcm_terminate)
+label(gcm_skip)
+label(gcm_back)
+registersymbol(gcm_pending)
+registersymbol(gcm_done)
+registersymbol(gcm_status)
+registersymbol(gcm_length)
+registersymbol(gcm_reply)
+registersymbol(gcm_script)
+
+gcm_runner:
+  pushad
+  pushfd
+  mov eax,[gcm_pending]
+  test eax,eax
+  je gcm_skip
+  mov [gcm_busy],eax
+  mov [gcm_pending],0
+<STATE>
+  push ebx
+  call <GETTOP>
+  add esp,4
+  mov edi,eax                  // the top, put back after the chunk
+<LOADBUFFER_EXTRA>
+  push gcm_chunkname
+  push [gcm_length]
+  push gcm_script
+  push ebx
+  call <LOADBUFFER>
+  add esp,<LOADBUFFER_POP>
+  test eax,eax
+  jne gcm_result               // a syntax error: its message is the result
+<PCALL_EXTRA>
+  push 0
+  push 1
+  push 0
+  push ebx
+  call <PCALL>                 // lua_pcall(L, 0, 1, 0): one result, or the error
+  add esp,<PCALL_POP>
+gcm_result:
+  mov [gcm_status],eax         // 0 ran, else LUA_ERRSYNTAX / LUA_ERRRUN / ...
+  push 0
+  push -1
+  push ebx
+  call <TOLSTRING>
+  add esp,0C
+  mov edx,gcm_reply
+  mov ecx,FFF
+  test eax,eax
+  je gcm_terminate             // not a string or a number: an empty reply
+  mov esi,eax
+gcm_copy:
+  mov al,[esi]
+  test al,al
+  je gcm_terminate
+  mov [edx],al
+  inc esi
+  inc edx
+  dec ecx
+  jne gcm_copy
+gcm_terminate:
+  mov byte ptr [edx],0
+  push edi
+  push ebx
+  call <SETTOP>
+  add esp,8
+  mov eax,[gcm_busy]
+  mov [gcm_done],eax
+  mov [gcm_busy],0
+gcm_skip:
+  popfd
+  popad
+  db <ORIGINAL>
+  jmp gcm_back
+
+gcm_data:                      // the flags, each on a 4-byte boundary so no read sees half of one
+gcm_pending:
+  dd 0
+gcm_busy:
+  dd 0
+gcm_done:
+  dd 0
+gcm_status:
+  dd 0
+gcm_length:
+  dd 0
+gcm_chunkname:
+  db '=gcm' 0
+
+<SITE>:
+  jmp gcm_runner
+<NOPS>
+gcm_back:
+
+[DISABLE]
+<SITE>:
+  db <ORIGINAL>
+
+unregistersymbol(gcm_pending)
+unregistersymbol(gcm_done)
+unregistersymbol(gcm_status)
+unregistersymbol(gcm_length)
+unregistersymbol(gcm_reply)
+unregistersymbol(gcm_script)
+dealloc(gcm_runner)
+dealloc(gcm_data)
+dealloc(gcm_reply)
+dealloc(gcm_script)

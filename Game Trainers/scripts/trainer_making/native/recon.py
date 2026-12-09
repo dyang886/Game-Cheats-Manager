@@ -1,12 +1,15 @@
 """Static recon of a native game executable (see docs/native_trainer_discovery.md).
 
-Answers the go/no-go questions before any live work: architecture, whether the code on disk is
-the code that runs (packer / protector hints, .text entropy), whether a PDB is referenced, and -
-for MSVC binaries, x86 or x64 - the RTTI class list with each class's vtables. The RTTI map is
-what lets the live phase name an object from its first pointer, and find every instance of a class
-by scanning for its vtable pointer.
+Answers the go/no-go questions before any live work: whether the game's logic is written in a
+script language it carries (a script runtime in the exe or beside it, and the game's own script
+files - which decides the case in the doc), architecture, whether the code on disk is the code
+that runs (packer / protector hints, .text entropy), whether a PDB is referenced, and - for MSVC
+binaries, x86 or x64 - the RTTI class list with each class's vtables. The RTTI map is what lets the
+live phase name an object from its first pointer, and find every instance of a class by scanning
+for its vtable pointer.
 
-    python -I scripts/native/recon.py "<game dir>/<Game>.exe" [--out <dir>] [--grep word,word]
+    python -I scripts/trainer_making/native/recon.py "<game dir>/<Game>.exe" [--out <dir>]
+        [--grep word,word]
 
 Pass a DLL instead when the game's code lives in one. Writes recon.json to <game dir>/gcm_dump/
 unless --out is given, and prints a summary.
@@ -16,6 +19,7 @@ import argparse
 import collections
 import json
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -30,6 +34,21 @@ PROTECTOR_SECTIONS = {
 }
 PROTECTOR_STRINGS = [b"Denuvo", b"VMProtect", b"Themida", b"steam_api64.dll", b"steam_api.dll", b"EOSSDK"]
 
+# Script languages a native game can carry its logic in. Each has its own section in
+# docs/native_trainer_discovery.md; add a runtime here when its section is written. "binary" is
+# what its library leaves in the exe or a DLL beside it, "dlls" names that DLL, and "scripts" the
+# game's own script files, classified by their first bytes ("magic").
+SCRIPT_RUNTIMES = [
+    {
+        "name": "Lua",
+        "binary": re.compile(rb"\$Lua(?:Version)?: Lua 5\.\d[\d.]*|LuaJIT 2\.\d[\w.-]*|_VERSION\x00+Lua 5\.\d"),
+        "dlls": re.compile(r"^(lua|luajit)[\d.]*\.dll$", re.I),
+        "scripts": (".lua", ".luac"),
+        "magic": [(b"\x1bLJ", "LuaJIT bytecode"), (b"\x1bLua", "Lua bytecode")],
+    },
+]
+SCRIPT_SCAN_LIMIT = 50_000   # files looked at under the install directory
+
 
 def entropy(data):
     if not data:
@@ -38,6 +57,77 @@ def entropy(data):
     counts = collections.Counter(data[::stride])
     total = sum(counts.values())
     return -sum(c / total * math.log2(c / total) for c in counts.values())
+
+
+def classify_script(head, runtime):
+    for magic, label in runtime["magic"]:
+        if head.startswith(magic):
+            if magic == b"\x1bLua" and len(head) > 4:
+                return f"Lua {head[4] >> 4}.{head[4] & 15} bytecode"
+            return label
+    body = head[3:] if head.startswith(b"\xef\xbb\xbf") else head   # UTF-8 byte order mark
+    text = sum(32 <= b < 127 or b in (9, 10, 13) for b in body)
+    try:
+        body.decode("utf-8")
+        utf8 = True
+    except UnicodeDecodeError as e:   # a character cut off at the end of the head is still text
+        utf8 = e.start >= len(body) - 3
+    return "source" if body and utf8 and text >= len(body) * 0.75 else "unreadable (encrypted or compressed)"
+
+
+BIN_FOLDERS = {"x64", "x86", "bin", "bin64", "bin32", "win64", "win32", "binaries", "binary"}
+
+
+def install_root(exe):
+    """The game's install folder, which an exe in a subfolder (x64/, Binaries/Win64/) sits below:
+    steamapps/common/<Game> for a Steam game, otherwise the exe's folder above any bin folders."""
+    for folder in exe.parents:
+        if folder.parent.name.lower() == "common" and folder.parent.parent.name.lower() == "steamapps":
+            return folder
+    root = exe.parent
+    while root.name.lower() in BIN_FOLDERS and root.parent != root:
+        root = root.parent
+    return root
+
+
+def find_script_runtimes(exe, exe_data):
+    """Evidence that the game's logic is written in a script language: the runtime's own strings in
+    the exe or the DLLs beside it, a DLL of the runtime anywhere in the install, and the game's
+    script files anywhere in the install, counted by what their first bytes say they are."""
+    root = install_root(exe)
+    dlls_beside = [p for p in exe.parent.glob("*.dll")]
+    files = []
+    for path in root.rglob("*"):
+        if len(files) >= SCRIPT_SCAN_LIMIT:
+            break
+        if path.is_file() and not any(part.lower() == "gcm_dump" for part in path.relative_to(root).parts):
+            files.append(path)
+
+    found = []
+    for runtime in SCRIPT_RUNTIMES:
+        markers = set()
+        for blob_path in [exe] + dlls_beside:
+            blob = exe_data if blob_path == exe else blob_path.read_bytes()
+            for match in runtime["binary"].finditer(blob):
+                text = match.group().replace(b"\x00", b" ").decode("latin1")
+                markers.add(f"{blob_path.name}: {' '.join(text.split())}")
+        dlls = sorted(str(p.relative_to(root)) for p in files if runtime["dlls"].match(p.name))
+        scripts, examples = collections.Counter(), {}
+        for path in files:
+            listed = path.suffix.lower() in runtime["scripts"]
+            try:
+                with open(path, "rb") as f:
+                    head = f.read(16)
+            except OSError:
+                continue
+            if listed or any(head.startswith(m) for m, _ in runtime["magic"]):
+                label = classify_script(head, runtime)
+                scripts[label] += 1
+                examples.setdefault(label, str(path.relative_to(root)))
+        if markers or dlls or scripts:
+            found.append({"name": runtime["name"], "binaryMarkers": sorted(markers), "dlls": dlls,
+                          "scripts": dict(scripts.most_common()), "examples": examples})
+    return found
 
 
 def demangle_class(name):
@@ -166,8 +256,10 @@ def main():
     packed = any(s["entropy"] > 7.2 for s in code) or any(s["rsize"] == 0 and s["vsize"] > 0 for s in code)
 
     rtti = recover_rtti(pe)
+    runtimes = find_script_runtimes(args.exe, data)
     report = {
         "exe": str(args.exe),
+        "scriptRuntimes": runtimes,
         "arch": arch,
         "imageBase": hex(pe.image_base),
         "pdb": pe.pdb_path(),
@@ -188,6 +280,19 @@ def main():
         print(f"  {s['name']:10} va={s['va']:#010x} vsize={s['vsize']:#010x} entropy={s['entropy']:.2f} {s['characteristics']}")
     print(f"code looks packed: {packed}; protector sections: {hints or 'none'}; marker strings: {strings or 'none'}")
     print(f"RTTI classes with vtables: {len(rtti)} -> {out_dir / 'recon.json'}")
+    for r in runtimes:
+        print(f"script runtime: {r['name']}")
+        for marker in r["binaryMarkers"][:6]:
+            print(f"  in the code: {marker}")
+        for dll in r["dlls"][:6]:
+            print(f"  library: {dll}")
+        for label, count in r["scripts"].items():
+            print(f"  scripts: {count} {label}, e.g. {r['examples'][label]}")
+    if runtimes:
+        names = ", ".join(r["name"] for r in runtimes)
+        print(f"-> the game may be written in {names}: read its section in docs/native_trainer_discovery.md first")
+    else:
+        print("script runtime: none found")
     for word in [w.strip().lower() for w in args.grep.split(",") if w.strip()]:
         hits = [c for c in rtti if word in c["name"].lower()]
         print(f"[{word}] {len(hits)}")

@@ -2,30 +2,30 @@
 
 Starts tools/native/CheatEngine.Mcp/CheatEngine.Mcp.Gateway.exe over stdio, performs the MCP
 handshake, runs one or more calls, and prints each result. Lets scripts - and agents without the MCP
-server registered - drive the Cheat Engine that scripts/native/ce_start.ps1 started.
+server registered - drive the Cheat Engine that scripts/trainer_making/native/ce_start.ps1 started.
+Every command below is run as  python scripts/trainer_making/native/ce_mcp.py <command> ...
 
-    python scripts/native/ce_mcp.py tools [substring]          list tool names (and one-line descriptions)
-    python scripts/native/ce_mcp.py schema <tool>              print a tool's input schema
-    python scripts/native/ce_mcp.py call <tool> [json-args]    call a tool; instanceId is filled in when
-                                                               exactly one Cheat Engine instance is
-                                                               running; json-args may be @file.json
-    python scripts/native/ce_mcp.py batch <file.json>          run [{"tool": ..., "args": {...}}, ...] in order
-    python scripts/native/ce_mcp.py resources                  list the gateway's documents
-    python scripts/native/ce_mcp.py read <uri>                 print one document
+    tools [substring]          list tool names (and one-line descriptions)
+    schema <tool>              print a tool's input schema
+    call <tool> [json-args]    call a tool; instanceId is filled in when exactly one Cheat Engine
+                               instance is running; json-args may be @file.json
+    batch <file.json>          run [{"tool": ..., "args": {...}}, ...] in order
+    resources                  list the gateway's documents
+    read <uri>                 print one document
 
 Persistent watches (ce_watch.lua) - unlike debugger_start_capture they do not expire, so they
 survive a round trip with someone doing the in-game action. The debugger must be attached.
 
-    python scripts/native/ce_mcp.py watch <name> <hex-address> <size> <write|access|execute|callers>
-    python scripts/native/ce_mcp.py report <name>
-    python scripts/native/ce_mcp.py unwatch <name>
+    watch <name> <hex-address> <size> <write|access|execute|callers>
+    report <name>
+    unwatch <name>
 
 Field recordings (ce_record.lua) sample a region on a timer and log each dword's changes, so a
 field that moves in step with an in-game action can be picked out afterwards.
 
-    python scripts/native/ce_mcp.py record <name> <hex-address> <hex-size> [interval-ms] [max-events-per-dword]
-    python scripts/native/ce_mcp.py record-report <name> [small|float|all] [min-changes] [max-changes]
-    python scripts/native/ce_mcp.py record-stop <name>
+    record <name> <hex-address> <hex-size> [interval-ms] [max-events-per-dword]
+    record-report <name> [small|float|all] [min-changes] [max-changes]
+    record-stop <name>
 """
 
 import json
@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-GATEWAY = HERE.parent.parent / "tools" / "native" / "CheatEngine.Mcp" / "CheatEngine.Mcp.Gateway.exe"
+GATEWAY = HERE.parents[2] / "tools" / "native" / "CheatEngine.Mcp" / "CheatEngine.Mcp.Gateway.exe"
 WATCH_LUA = HERE / "ce_watch.lua"
 RECORD_LUA = HERE / "ce_record.lua"
 PROTOCOL_VERSION = "2025-06-18"
