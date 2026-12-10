@@ -104,6 +104,7 @@ For every runtime, confirm you have the tool you need before promising anything.
 | `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`) | `dump.cs`, method addresses, metadata |
 | `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game | a C++ SDK of the game's reflected classes |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
+| `cdp`, a Flash game played through Ruffle | `tools/FFDec/ffdec.jar` (`ffdec`), on the user's own Java; `scripts/trainer_making/flash/avm1.py` | the SWF's ActionScript; its action blocks, disassembled and assembled |
 | `none` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/trainer_making/native/`, and in `scripts/trainer_making/lua/` for a game written in Lua | RTTI class map, then live scans, watches and verified patches; or the game's scripts, and Lua run inside it |
 
 Put the tool's output in a folder **inside the game's install directory**, not in this repo — dumps are large, game-specific and disposable.
@@ -119,6 +120,20 @@ For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` besid
 SDKGenerationPath=GCM_Dump
 ```
 
+For `cdp`, the question is how the trainer gets into the game's page. The `CDPBase` constructor takes a `CDPLaunchMethod`, documented in [CDPBase.h](../common/include/CDPBase.h):
+- **`WebView2EnvVar`** (WebView2, Tauri) and **`CommandLineArg`** (Electron, CEF, NW.js) start the game with a DevTools port.
+- **`SteamLaunchUrl`** passes that port through Steam, for a launcher that rejects unknown flags.
+- **`NodeInspector`** is for an Electron game that refuses every DevTools flag. Read the wrapper's own scripts in `resources/app.asar` for a check like that before relying on a flag. With this method, the game starts as usual. The trainer then opens Node's inspector in the game's main process, as `process._debugProcess(pid)` does, and runs page scripts through Electron's own `webFrameMain`. Name the game's exe with `setNodeProcessName()`. Some game state lives in the main process itself, such as saves the wrapper keeps. `executeMainCheat()` evaluates a script there, with the same answer rules as `executeCheat()`; Node's `process.mainModule.constructor._cache` lists the loaded modules. See [Gold Miner: Classic Edition](../trainers/Gold%20Miner_Classic%20Edition%20Trainer/trainer.h).
+
+Some page state has no name a script can reach, such as a WebAssembly instance made inside a closure. For that, `collectObjects(prototype, global)` gathers every live object with that prototype into a page global, through DevTools' `queryObjects`.
+
+**A Flash game played through Ruffle**, the WebAssembly Flash player, keeps its logic in ActionScript bytecode:
+- **Get the SWF.** A SWF kept encrypted on disk is plain where the page loads it: `fetch()` its URL from the game's frame and save the bytes into `GCM_Dump`.
+- **Read it.** FFDec decompiles it: `java -jar tools\FFDec\ffdec.jar -export script "<game dir>\GCM_Dump\scripts" "<game dir>\GCM_Dump\<movie>.swf"`. Add `-format script:pcode` for the bytecode as text.
+- **Find blocks and functions.** For ActionScript 1 and 2 (AVM1), [scripts/trainer_making/flash/avm1.py](../scripts/trainer_making/flash/avm1.py) finds a byte pattern, lists a frame's actions or a function's body with their offsets, and assembles new blocks.
+- **Patch the code.** Ruffle reads a block's actions from its in-memory copy of the SWF each time the block runs. So a block rewritten there, at the same length, changes the game's code.
+- **Variables.** They live in Ruffle's memory, not in JavaScript, and a HUD text bound to a variable changes only when ActionScript sets it.
+
 #### Find the saves, and back them up
 
 Before anything touches the game, find where it keeps its saves and back them up. A test can change a save, and a crash or a cheat gone wrong can damage one; the backup is what makes either recoverable.
@@ -132,6 +147,7 @@ Before anything touches the game, find where it keeps its saves and back them up
    It lists the likely places, most specific first, each with its file count, size and newest change:
    - where the engine keeps saves: Unity's `AppData\LocalLow\<company>\<product>` and its PlayerPrefs registry key, or an Unreal project's `%LOCALAPPDATA%\<Project>\Saved`;
    - Steam's `userdata\<account>\<app id>`, where Steam Cloud games keep them;
+   - the files Steam Cloud syncs for the game, read from that folder's `remotecache.vdf`, and the folder where each one is. A game on Steam's Auto-Cloud keeps its saves outside `userdata`. The `userdata` folder then holds only that sync record, and `find` says so: back up the folders the synced files are in, not the record;
    - folders named like the game, its exe or its company under Documents, My Games, Saved Games and AppData.
 2. **Look online.** PCGamingWiki's page for the game has a "Save game data location" table, and the game's own forums often say too. Pass a name found there back to `find` with `-Name`.
 3. **Confirm.** A save is what changes when the game saves, and the newest change time usually shows which one it is. Settings and progress can live in different places. Back up every place that might hold either.
@@ -143,7 +159,7 @@ Before anything touches the game, find where it keeps its saves and back them up
 
    The copy goes to `backups\<Game>\<date_time>\` in this repo, which git ignores, with a note of where it came from.
 
-`saves.ps1 restore "<backup folder>"` puts a backup back exactly as it was, after backing up the current state, so a restore can be undone too. Close the game first. With Steam Cloud on, check after the next launch that the restored files are the ones the game uses.
+`saves.ps1 restore "<backup folder>"` puts a backup back exactly as it was, after backing up the current state, so a restore can be undone too. Close the game first. **With Steam Cloud on**, the tests' saves were already uploaded when the game closed. A restored save is a local change, which Steam uploads at the next launch through Steam. `restore` leaves Steam's `remotecache.vdf` as it is for that reason. Put back old, it would make the cloud's copy look newer, and Steam would download the test state over the restore. So after a restore, launch the game once through Steam and quit it. Then check that `remotecache.vdf` lists each restored file with the same `sha` as the file itself (`Get-FileHash -Algorithm SHA1`).
 
 **If you cannot find the saves, do not guess.** Say so in the plan: where you looked, on the PC and online. Ask whether the user knows where the game keeps them, or would rather back them up themselves before you go on.
 
@@ -392,6 +408,8 @@ Beyond your own option labels, the framework itself needs these keys:
 
 The language switch shows "English" and "简体中文" as they are, so they need no entries.
 
+**Hover text gets a short key, `<Option> Info`**, such as `"Set Highscore Info"`. `main.cpp` passes that key, and the sentence is its value in both `en_US` and `zh_CN`. See [Angry Birds Space](../trainers/Angry%20Birds%20Space%20Trainer/translations.json). Labels and refusal messages are their own keys.
+
 `<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
 
 ---
@@ -446,7 +464,7 @@ The tools in `scripts/trainer_making/` cover the trainer route and seeing the ga
 | `screen\input.ps1 click <x> <y> -ProcessName <name>` | Posts a click to the window; also `key`, `text`, `drag`, `scroll`, `move`. `-Real` sends device input instead. |
 | `screen\window.ps1 list\|wake\|front\|close` | Finds windows, makes a background game run frames, brings a window forward, closes one. |
 
-**Why without administrator rights.** A trainer's manifest asks for them, and Windows drops input that a program without them sends to an elevated window. Started through `start_trainer.ps1`, the trainer runs with your rights, which is enough for a game the user started normally. Only the user can test a game that itself runs as administrator.
+**Why without administrator rights.** A trainer's manifest asks for them. Windows drops input that a program without them sends to an elevated window, and refuses to capture that window; `capture_window.ps1` then fails with "it runs elevated?". A plain `Start-Process` of the trainer asks the user for rights through UAC; don't use it. Started through `start_trainer.ps1`, the trainer runs with your rights, which is enough for a game the user started normally. Only the user can test a game that itself runs as administrator.
 
 **Coordinates.** All three screen tools use the window's client coordinates: the pixels of a capture at `-Scale 1`, whatever the monitor's scaling. Posted input leaves the user's cursor and keyboard alone, and the window can stay behind others. `-Real` moves the user's cursor and brings the window to the front, so use it only with the user's agreement.
 

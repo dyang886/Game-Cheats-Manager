@@ -47,7 +47,12 @@ function Save-Frame([string]$Path) {
     $ok = [GcmScreen]::PrintWindow($window.Handle, $hdc, 3) # PW_CLIENTONLY | PW_RENDERFULLCONTENT
     $graphics.ReleaseHdc($hdc)
     $graphics.Dispose()
-    if (-not $ok) { $bitmap.Dispose(); throw "PrintWindow failed for $(Format-Window $window)" }
+    if (-not $ok) {
+        $bitmap.Dispose()
+        # Windows refuses a capture to a program with lower rights than the window's own.
+        $why = if ([GcmScreen]::IsWindow($window.Handle)) { "it runs elevated? Start a trainer with start_trainer.ps1." } else { "it has closed." }
+        throw "PrintWindow failed for $(Format-Window $window) - $why"
+    }
 
     $image = New-Object System.Drawing.Bitmap ([math]::Max(1, [int]($region.Width * $Scale))), ([math]::Max(1, [int]($region.Height * $Scale)))
     $graphics = [System.Drawing.Graphics]::FromImage($image)

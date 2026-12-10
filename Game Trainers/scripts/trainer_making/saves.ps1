@@ -16,7 +16,8 @@
 # backups\<Game>\<date_time>\ in this repo, which git ignores, with a backup.json naming the
 # source. restore puts a backup back where it came from, exactly as it was: files made since are
 # removed. It backs up the current state first, so a restore can be undone. Close the game before a
-# restore, and keep in mind that a cloud copy (Steam Cloud) may sync the restored files.
+# restore. Steam's sync record (remotecache.vdf) is the one file it leaves as it is now, so Steam
+# sees the restored files as a local change and uploads them at the next launch through Steam.
 
 param(
     [Parameter(Position = 0, Mandatory)] [ValidateSet("find", "backup", "restore")] [string]$Command,
@@ -100,10 +101,30 @@ function Find-Saves([string]$gameDir) {
             }
         }
     }
+    # Its remotecache.vdf names every file Steam Cloud syncs for the game, relative to a root folder:
+    # with Auto-Cloud the saves themselves live outside userdata, and the folder holds only that
+    # record. Each name is looked for under the roots Steam uses, and the folder found is the save.
     $steam = (Get-ItemProperty -Path "HKCU:\Software\Valve\Steam" -Name SteamPath -ErrorAction SilentlyContinue).SteamPath
+    $cloudFiles = [System.Collections.Generic.List[string]]::new()
     if ($appId -and $steam) {
         foreach ($account in Get-ChildItem -LiteralPath (Join-Path $steam "userdata") -Directory -ErrorAction SilentlyContinue) {
-            Add-Candidate "Steam userdata (app $appId)" (Join-Path $account.FullName $appId)
+            $appData = Join-Path $account.FullName $appId
+            $cache = Join-Path $appData "remotecache.vdf"
+            $onlyRecord = (Test-Path -LiteralPath $cache) -and @(Get-ChildItem -LiteralPath $appData -File -Recurse -Force).Count -eq 1
+            Add-Candidate $(if ($onlyRecord) { "Steam userdata: sync record only" } else { "Steam userdata (app $appId)" }) $appData
+            if (-not (Test-Path -LiteralPath $cache)) { continue }
+            $documents = [Environment]::GetFolderPath("MyDocuments")
+            $cloudRoots = @((Join-Path $appData "remote"), $gameDir, $documents, (Join-Path $documents "My Games"), $env:APPDATA,
+                $env:LOCALAPPDATA, (Join-Path $env:USERPROFILE "AppData\LocalLow"), (Join-Path $env:USERPROFILE "Saved Games"))
+            foreach ($line in Get-Content -LiteralPath $cache) {
+                if ($line -notmatch '^\s*"([^"]+)"\s*$' -or $Matches[1] -eq $appId) { continue }
+                $file = $Matches[1]
+                $cloudFiles.Add($file)
+                foreach ($cloudRoot in $cloudRoots) {
+                    $full = Join-Path $cloudRoot $file
+                    if (Test-Path -LiteralPath $full) { Add-Candidate "Steam Cloud syncs" (Split-Path $full); break }
+                }
+            }
         }
     }
 
@@ -129,6 +150,7 @@ function Find-Saves([string]$gameDir) {
 
     "game: $gameDir"
     "names tried: $(($names | Select-Object -Unique) -join ', ')$(if ($appId) { "; Steam app $appId" })"
+    if ($cloudFiles.Count) { "Steam Cloud syncs: $(($cloudFiles | Select-Object -Unique) -join ', ')" }
     if ($found.Count -eq 0) {
         "No candidates found. Look the game up online (PCGamingWiki's 'Save game data location'), or ask the user."
         return
@@ -191,7 +213,9 @@ function Restore-Saves([string]$backup) {
     switch ($info.kind) {
         "folder" {
             New-Item -ItemType Directory -Force -Path $info.source | Out-Null
-            & robocopy.exe (Join-Path $backup "files") $info.source /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+            # Steam's sync record stays as it is now. Put back, it would say the cloud's copy is newer
+            # than the restored files, and the next launch would download the cloud's over them.
+            & robocopy.exe (Join-Path $backup "files") $info.source /MIR /XF remotecache.vdf /NFL /NDL /NJH /NJS /NP | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE) restoring $($info.source)" }
             $global:LASTEXITCODE = 0   # 1-7 report what robocopy changed, not a failure; callers read nonzero as one
         }

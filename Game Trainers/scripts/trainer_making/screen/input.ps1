@@ -73,9 +73,18 @@ function Get-PostTarget([int]$x, [int]$y) {
     return @($target, [int][math]::Round($point.X / $window.Scale), [int][math]::Round($point.Y / $window.Scale))
 }
 
+# Why a post failed: the window went away (a dialog dismissed, the program quit), or it refuses
+# input from a program with lower rights than its own.
+function Get-PostFailure([IntPtr]$target) {
+    if (-not [GcmScreen]::IsWindow($target)) {
+        return "Posting to the window failed - it has closed."
+    }
+    return "Posting to the window failed - it runs elevated? Start a trainer with start_trainer.ps1."
+}
+
 function Send-Posted([IntPtr]$target, [uint32]$message, [IntPtr]$wParam, [IntPtr]$lParam) {
     if (-not [GcmScreen]::PostMessageW($target, $message, $wParam, $lParam)) {
-        throw "Posting to the window failed - it runs elevated? Start a trainer with start_trainer.ps1."
+        throw (Get-PostFailure $target)
     }
 }
 
@@ -96,7 +105,7 @@ function Invoke-PostedClick([int]$x, [int]$y) {
     }
     $ok = [GcmScreen]::PostTogether([IntPtr[]](@($target) * $messages.Count), [uint32[]]$messages,
         [IntPtr[]]($wParams | ForEach-Object { [IntPtr]$_ }), [IntPtr[]](@($l) * $messages.Count))
-    if (-not $ok) { throw "Posting to the window failed - it runs elevated? Start a trainer with start_trainer.ps1." }
+    if (-not $ok) { throw (Get-PostFailure $target) }
 }
 
 # --- Real -----------------------------------------------------------------------------------------

@@ -16,8 +16,8 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("ilspy", "il2cppdumper", "cpp2il", "dumper7", "native")]
-    [string[]]$Only = @("ilspy", "il2cppdumper", "cpp2il", "dumper7", "native"),
+    [ValidateSet("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "native")]
+    [string[]]$Only = @("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "native"),
     [string]$CheatEngineDir,
     [switch]$Force
 )
@@ -49,6 +49,15 @@ $Cpp2IL = @{
     Version = "2022.1.0-pre-release.21"
     Url     = "https://github.com/SamboyCoding/Cpp2IL/releases/download/2022.1.0-pre-release.21/Cpp2IL-2022.1.0-pre-release.21-Windows.exe"
     Sha256  = "663fb432433b4371fd1ee0ebc321a8fff2a9aac5ac4230c843f9e03ddee4e04c"
+}
+
+# https://github.com/jindrapetrik/jpexs-decompiler - JPEXS FFDec, the Flash (SWF) decompiler, for a game
+# that runs a SWF inside its page through Ruffle. The portable zip; it runs on the user's own Java (8 or
+# later). The hash is GitHub's digest for the asset.
+$FFDec = @{
+    Version = "26.6.0"
+    Url     = "https://github.com/jindrapetrik/jpexs-decompiler/releases/download/version26.6.0/ffdec_26.6.0.zip"
+    Sha256  = "91ca988d223ba111e0c73b70b2c4929e1d042083cae9c5be13bf605c5f5c2615"
 }
 
 # https://github.com/Encryqed/Dumper-7 - no releases, so a commit on main, which git verifies by its hash.
@@ -189,6 +198,26 @@ function Install-Il2CppDumper {
     Remove-Item -LiteralPath $zip
     Set-Stamp $dir $Il2CppDumper.Version
     return Get-RepoPath $exe
+}
+
+function Install-FFDec {
+    $dir = Join-Path $toolsDir "FFDec"
+    $jar = Join-Path $dir "ffdec.jar"
+    if ((Test-Current $dir $FFDec.Version) -and (Test-Path -LiteralPath $jar)) { Write-Host "  already set up" }
+    else {
+        Reset-ToolDir $dir
+        $zip = Join-Path $dir "ffdec.zip"
+        Save-Download $FFDec.Url $zip SHA256 $FFDec.Sha256
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+        Remove-Item -LiteralPath $zip
+        if (-not (Test-Path -LiteralPath $jar)) { throw "the zip has no ffdec.jar" }
+        Set-Stamp $dir $FFDec.Version
+    }
+    if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+        throw (New-UserStep ("FFDec is in $(Get-RepoPath $dir), but it runs on Java, which is not on PATH. " +
+            "Install a Java runtime (8 or later), then run .\scripts\setup_tools.ps1 -Only ffdec again."))
+    }
+    return "$(Get-RepoPath $jar) - run it with java -jar"
 }
 
 function Install-Cpp2IL {
@@ -466,6 +495,7 @@ $steps = [ordered]@{
     il2cppdumper = @{ Title = "Il2CppDumper $($Il2CppDumper.Version)"; Run = { Install-Il2CppDumper } }
     cpp2il       = @{ Title = "Cpp2IL $($Cpp2IL.Version)"; Run = { Install-Cpp2IL } }
     dumper7      = @{ Title = "Dumper-7 $($Dumper7.Commit.Substring(0, 7))"; Run = { Install-Dumper7 } }
+    ffdec        = @{ Title = "JPEXS FFDec $($FFDec.Version)"; Run = { Install-FFDec } }
     native       = @{ Title = "native: .NET $DotNetChannel, CheatEngine.Mcp $($CheatEngineMcp.Version), Cheat Engine $CheatEngineVersion"; Run = { Install-Native } }
 }
 

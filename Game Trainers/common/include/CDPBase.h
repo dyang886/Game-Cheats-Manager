@@ -8,6 +8,7 @@
 #include <Windows.h>
 #include <winhttp.h>
 #include <iphlpapi.h>
+#include <tlhelp32.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -39,6 +40,13 @@ enum class CDPLaunchMethod
     /// so Steam passes the flag to the inner Electron process exactly as a Steam launch option would.
     /// gamePath is not used for launching.
     SteamLaunchUrl,
+    /// Electron games that refuse every DevTools flag. The game starts as usual - through Steam when
+    /// the trainer has a Steam app id, else from gamePath - and the trainer opens the Node inspector
+    /// in its main process, as Node's process._debugProcess(pid) does, on Node's port 9229. Page
+    /// scripts reach the game's frame through Electron's own webFrameMain.executeJavaScript(), and a
+    /// cheat whose logic lives in the main process runs there with executeMainCheat(). The trainer
+    /// names the game's exe with setNodeProcessName(), and closes the inspector again when it exits.
+    NodeInspector,
 };
 
 class CDPBase
@@ -51,10 +59,16 @@ public:
     {
         prepareConsole();
         loadSettings();
+        if (nodeMode())
+            cdpPort_ = NODE_INSPECTOR_PORT;
     }
 
     virtual ~CDPBase()
     {
+        // The game never asked for an inspector: close the one the trainer opened. A moment later,
+        // so the call answers before its own connection goes.
+        if (nodeMode() && wsHandle_)
+            wsEvaluate(cachedWsPath_, "setTimeout(() => process.mainModule.require('inspector').close(), 100); ''", nullptr, false);
         wsDisconnect();
     }
 
@@ -70,6 +84,10 @@ public:
     /// Whether the trainer is attached to the game's page, attaching first if it can.
     bool isProcessRunning()
     {
+        // The inspector opens a moment after it is asked to; the next poll finds it.
+        if (nodeMode() && !portListening())
+            openNodeInspector();
+
         std::string mark;
         if (!portListening() || !readMark(mark))
         {
@@ -108,15 +126,20 @@ public:
     /// page it reaches is a different one, and 0 while there is none.
     unsigned getGameInstance() const { return mark_.empty() ? 0 : instance_; }
 
-    /// What TrainerApp shows for the game: the DevTools address, and the port while attached.
+    /// What TrainerApp shows for the game: the DevTools address, and the port while attached; with
+    /// the Node inspector, the game's exe and its process id.
     std::wstring getProcessName() const
     {
+        if (nodeMode())
+            return nodeExe_;
         return std::wstring(CDP_HOST) + L":" + std::to_wstring(cdpPort_);
     }
 
     DWORD getProcessId() const
     {
-        return mark_.empty() ? 0 : static_cast<DWORD>(cdpPort_);
+        if (mark_.empty())
+            return 0;
+        return nodeMode() ? nodePid_ : static_cast<DWORD>(cdpPort_);
     }
 
     // ============================================================
@@ -147,7 +170,7 @@ public:
             return events;
 
         std::string reported;
-        if (!wsEvaluate(cachedWsPath_, takeFailuresScript(), &reported) || reported.empty() ||
+        if (!pageEvaluate(cachedWsPath_, takeFailuresScript(), &reported) || reported.empty() ||
             reported.rfind("fail", 0) == 0)
             return events;
 
@@ -167,12 +190,14 @@ public:
     /// it was last started with. False, with the reason on stderr, when it cannot be started.
     bool launchGame()
     {
-        // SteamLaunchUrl doesn't use gamePath for launching.
-        if (gamePath.empty() && launchMethod_ != CDPLaunchMethod::SteamLaunchUrl)
+        if (gamePath.empty() && needsGamePath())
         {
             std::cerr << "[!] No game path is set.\n";
             return false;
         }
+
+        if (nodeMode())
+            return launchNodeGame();
 
         if (portListening() && checkCDP())
         {
@@ -258,6 +283,8 @@ public:
     /// Whether launchGame() starts the game from gamePath; a Steam launch needs no path.
     bool needsGamePath() const
     {
+        if (nodeMode())
+            return steamAppId_.empty();
         return launchMethod_ != CDPLaunchMethod::SteamLaunchUrl;
     }
 
@@ -305,6 +332,78 @@ protected:
         gamePageTest_ = test;
     }
 
+    /// With CDPLaunchMethod::NodeInspector: the game's exe, such as L"Game.exe". Its main process -
+    /// the copy not started by another copy - is the one the trainer opens the inspector in.
+    void setNodeProcessName(const std::wstring &exe)
+    {
+        nodeExe_ = exe;
+    }
+
+    /// Finds every object whose prototype is what prototypeExpression gives - a WebAssembly
+    /// prototype, a game class's - in the game's page and stores them there as an array under
+    /// globalThis[globalName], through DevTools' Runtime.queryObjects. For objects nothing in the
+    /// page names, such as the WebAssembly instance a player keeps inside its module. The expression
+    /// is evaluated in the game's page itself (its frame, with a game page test), so it names that
+    /// realm's prototype. Returns how many it found; -1 when it could not ask, with the reason on
+    /// stderr.
+    int collectObjects(const std::string &prototypeExpression, const std::string &globalName)
+    {
+        std::string found;
+        if (nodeMode())
+        {
+            if (cachedWsPath_.empty() && !discoverPageWsPath(cachedWsPath_))
+            {
+                std::cerr << "[!] The game's inspector did not answer.\n";
+                return -1;
+            }
+            const std::string call = relayCall("collect", json(gamePageTest_).dump() + "," + json(prototypeExpression).dump() + "," + json(globalName).dump());
+            if (!wsEvaluate(cachedWsPath_, call, &found, true))
+            {
+                std::cerr << "[!] Lost the connection to the game's inspector.\n";
+                return -1;
+            }
+        }
+        else
+        {
+            if (cachedWsPath_.empty() && !discoverPageWsPath(cachedWsPath_))
+            {
+                std::cerr << "[!] The game's page did not answer on port " << cdpPort_ << ".\n";
+                return -1;
+            }
+            json prototype, objects, stored;
+            if (!wsCommand(cachedWsPath_, "Runtime.evaluate", {{"expression", prototypeExpression}}, prototype) ||
+                !prototype.contains("result") || !prototype["result"].contains("objectId"))
+            {
+                std::cerr << "[!] " << prototypeExpression << " is not an object in the game's page.\n";
+                return -1;
+            }
+            if (!wsCommand(cachedWsPath_, "Runtime.queryObjects", {{"prototypeObjectId", prototype["result"]["objectId"]}}, objects) ||
+                !objects.contains("objects") ||
+                !wsCommand(cachedWsPath_, "Runtime.callFunctionOn",
+                           {{"objectId", objects["objects"]["objectId"]},
+                            {"returnByValue", true},
+                            {"functionDeclaration", "function(){globalThis[" + json(globalName).dump() + "]=Array.from(this);return String(this.length);}"}},
+                           stored) ||
+                !stored.contains("result") || !stored["result"].contains("value"))
+            {
+                std::cerr << "[!] DevTools could not list the objects of " << prototypeExpression << ".\n";
+                return -1;
+            }
+            found = stored["result"]["value"].get<std::string>();
+        }
+        if (found == NODE_NO_PAGE)
+        {
+            std::cerr << "[!] The game's page is not open yet.\n";
+            return -1;
+        }
+        if (found.rfind("fail", 0) == 0)
+        {
+            std::cerr << "[!] " << found << "\n";
+            return -1;
+        }
+        return std::atoi(found.c_str());
+    }
+
     /// Lets go of the page instance: what the cheats set up in it went with it. A trainer that
     /// keeps per-instance state of its own overrides it, drops that state, and calls on to the base.
     virtual void detach()
@@ -323,15 +422,38 @@ protected:
         std::string result;
         if (!evaluate(installFailuresScript() + "try{" + script + "}catch(_e){'fail: '+_e.message}", result))
             return false;
+        return answer(result, message, data);
+    }
 
-        if (result.rfind("fail", 0) == 0)
+    /// With CDPLaunchMethod::NodeInspector: runs a cheat's script in the game's main process, for game
+    /// logic that lives there rather than in the page - Node, with Electron's and the game's modules
+    /// through process.mainModule. It answers as executeCheat()'s script does, and may end in a
+    /// promise, which is awaited. What it changes there outlives the page, so a page reload does not
+    /// take it back: the trainer does, in its detach() and its destructor.
+    bool executeMainCheat(const std::string &script, std::string &message, std::string *data = nullptr)
+    {
+        message.clear();
+        if (!nodeMode())
         {
-            message = result.rfind("fail: ", 0) == 0 ? result.substr(6) : result;
+            std::cerr << "[!] executeMainCheat() needs CDPLaunchMethod::NodeInspector.\n";
             return false;
         }
-        if (data)
-            *data = result;
-        return true;
+        const std::string expression = "try{" + script + "}catch(_e){'fail: '+_e.message}";
+        std::string result;
+        bool ok = (!cachedWsPath_.empty() || discoverPageWsPath(cachedWsPath_)) &&
+                  wsEvaluate(cachedWsPath_, expression, &result, true);
+        if (!ok)
+        {
+            wsDisconnect();
+            cachedWsPath_.clear();
+            ok = discoverPageWsPath(cachedWsPath_) && wsEvaluate(cachedWsPath_, expression, &result, true);
+        }
+        if (!ok)
+        {
+            std::cerr << "[!] Lost the connection to the game's inspector.\n";
+            return false;
+        }
+        return answer(result, message, data);
     }
 
     /// The statement that code a script leaves running - a timer, a handler - runs to report error,
@@ -343,6 +465,20 @@ protected:
     }
 
 private:
+    /// A cheat script's answer: 'fail: <reason>' (or a bare 'fail…') refuses with the reason in
+    /// message; anything else succeeds, and *data receives it.
+    static bool answer(const std::string &result, std::string &message, std::string *data)
+    {
+        if (result.rfind("fail", 0) == 0)
+        {
+            message = result.rfind("fail: ", 0) == 0 ? result.substr(6) : result;
+            return false;
+        }
+        if (data)
+            *data = result;
+        return true;
+    }
+
     void loadSettings()
     {
         std::string path = getSettingsFilePath();
@@ -371,20 +507,228 @@ private:
     {
         if (cachedWsPath_.empty() && !discoverPageWsPath(cachedWsPath_))
         {
-            std::cerr << "[!] The game's page did not answer on port " << cdpPort_ << ".\n";
+            if (nodeMode())
+                std::cerr << "[!] The game's inspector did not answer on port " << cdpPort_ << ".\n";
+            else
+                std::cerr << "[!] The game's page did not answer on port " << cdpPort_ << ".\n";
             return false;
         }
 
-        if (wsEvaluate(cachedWsPath_, expression, &result))
+        bool ok = pageEvaluate(cachedWsPath_, expression, &result);
+        if (!ok)
+        {
+            wsDisconnect();
+            cachedWsPath_.clear();
+            ok = discoverPageWsPath(cachedWsPath_) && pageEvaluate(cachedWsPath_, expression, &result);
+        }
+        if (!ok)
+        {
+            std::cerr << "[!] Lost the connection to the game's page on port " << cdpPort_ << ".\n";
+            return false;
+        }
+        if (result == NODE_NO_PAGE)
+        {
+            std::cerr << "[!] The game's page is not open yet.\n";
+            return false;
+        }
+        return true;
+    }
+
+    /// Evaluates expression in the game's page over the connection to wsPath: directly, or with the
+    /// Node inspector through the relay in the game's main process.
+    bool pageEvaluate(const std::string &wsPath, const std::string &expression, std::string *result)
+    {
+        if (!nodeMode())
+            return wsEvaluate(wsPath, expression, result);
+        return wsEvaluate(wsPath, relayCall("run", json(gamePageTest_).dump() + "," + json(expression).dump()), result, true);
+    }
+
+    bool nodeMode() const { return launchMethod_ == CDPLaunchMethod::NodeInspector; }
+
+    // ============================================================
+    // The Node inspector (CDPLaunchMethod::NodeInspector)
+    // ============================================================
+
+    static constexpr int NODE_INSPECTOR_PORT = 9229; // Node's default; _debugProcess cannot choose another
+    static constexpr const char *NODE_NO_PAGE = "__gcm_no_page__";
+
+    /// The game's main process: a copy of nodeExe_ that no other copy started (the rest are its
+    /// renderers and helpers). 0 when the game is not running.
+    DWORD findNodeProcess() const
+    {
+        if (nodeExe_.empty())
+            return 0;
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            return 0;
+        std::vector<std::pair<DWORD, DWORD>> copies; // pid, parent pid
+        PROCESSENTRY32W entry = {};
+        entry.dwSize = sizeof(entry);
+        for (BOOL more = Process32FirstW(snap, &entry); more; more = Process32NextW(snap, &entry))
+            if (_wcsicmp(entry.szExeFile, nodeExe_.c_str()) == 0)
+                copies.emplace_back(entry.th32ProcessID, entry.th32ParentProcessID);
+        CloseHandle(snap);
+        for (const auto &[pid, parent] : copies)
+        {
+            bool startedByCopy = false;
+            for (const auto &other : copies)
+                startedByCopy |= other.first == parent;
+            if (!startedByCopy)
+                return pid;
+        }
+        return 0;
+    }
+
+    /// Opens the Node inspector in the game's main process, as process._debugProcess(pid) does: Node
+    /// keeps the address of its debug handler in a file mapping named after the process, and a thread
+    /// started at that address opens the inspector. Asks each process once.
+    void openNodeInspector()
+    {
+        const DWORD pid = findNodeProcess();
+        if (pid == 0 || pid == nodeAsked_)
+            return;
+        nodeAsked_ = pid;
+
+        const std::wstring mappingName = L"node-debug-handler-" + std::to_wstring(pid);
+        HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, mappingName.c_str());
+        if (!mapping)
+        {
+            std::cerr << "[!] The game's process has no Node debug handler (error " << GetLastError() << ").\n";
+            return;
+        }
+        auto *handler = static_cast<LPTHREAD_START_ROUTINE *>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(LPTHREAD_START_ROUTINE)));
+        HANDLE process = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ, FALSE, pid);
+        if (!handler || !process)
+            std::cerr << "[!] The game is running, but the trainer could not open it (error " << GetLastError()
+                      << "). Running the trainer as administrator may help.\n";
+        else
+        {
+            HANDLE thread = CreateRemoteThread(process, nullptr, 0, *handler, nullptr, 0, nullptr);
+            if (!thread)
+                std::cerr << "[!] Could not open the game's inspector (error " << GetLastError() << ").\n";
+            else
+            {
+                WaitForSingleObject(thread, 2000);
+                CloseHandle(thread);
+            }
+        }
+        if (process)
+            CloseHandle(process);
+        if (handler)
+            UnmapViewOfFile(handler);
+        CloseHandle(mapping);
+    }
+
+    /// Starts the game as usual, or takes it if it runs: the inspector opens once it is up.
+    bool launchNodeGame()
+    {
+        if (findNodeProcess() != 0)
             return true;
 
-        wsDisconnect();
-        cachedWsPath_.clear();
-        if (discoverPageWsPath(cachedWsPath_) && wsEvaluate(cachedWsPath_, expression, &result))
-            return true;
+        bool ok = false;
+        std::string target;
+        if (!steamAppId_.empty())
+        {
+            target = "steam://run/" + steamAppId_;
+            ok = isElevated() ? launchViaShell(target) : ((UINT_PTR)ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_HIDE) > 32);
+        }
+        else
+        {
+            target = gamePath;
+            std::string workDir = gamePath.substr(0, gamePath.find_last_of("\\/") == std::string::npos ? 0 : gamePath.find_last_of("\\/"));
+            if (isElevated())
+                ok = launchAsShellUser(gamePath, std::string(), workDir);
+            else
+            {
+                STARTUPINFOA si = {};
+                si.cb = sizeof(si);
+                PROCESS_INFORMATION pi = {};
+                ok = CreateProcessA(gamePath.c_str(), nullptr, nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
+                if (ok)
+                {
+                    CloseHandle(pi.hProcess);
+                    CloseHandle(pi.hThread);
+                }
+            }
+        }
+        if (!ok)
+        {
+            std::cerr << "[!] Could not start " << target << " (error " << GetLastError() << ").\n";
+            return false;
+        }
+        saveSettings();
+        return true;
+    }
 
-        std::cerr << "[!] Lost the connection to the game's page on port " << cdpPort_ << ".\n";
-        return false;
+    /// An expression for the inspector: calls method on the relay the trainer keeps in the game's main
+    /// process - put there by the first call of each run of the game - with args, a JSON list without
+    /// its brackets.
+    std::string relayCall(const std::string &method, const std::string &args) const
+    {
+        return "(async () => (globalThis['__gcm_" + settingsKey_ + "_relay'] ??= (" + relayScript() + ")())." + method + "(" + args + "))()";
+    }
+
+    /// The relay. run(test, script) runs script in the first frame of any window where the game page
+    /// test holds, and answers as Runtime.evaluate with returnByValue would; collect(test, prototype,
+    /// name) does what collectObjects() does, through the window's own DevTools session, which it
+    /// attaches for the call and leaves again.
+    static const char *relayScript()
+    {
+        return R"JS(() => {
+  const { webContents } = process.mainModule.require('electron');
+  const browserPage = /^(devtools|chrome|chrome-extension|edge):/;
+  const r = { frame: null };
+  const usable = f => { try { return !!f && !f.detached && !browserPage.test(f.url); } catch (e) { return false; } };
+  const holds = (f, t) => f.executeJavaScript(t ? '!!(' + t + ')' : 'true').then(v => v === true, () => false);
+  r.find = async t => {
+    if (usable(r.frame) && await holds(r.frame, t)) return r.frame;
+    r.frame = null;
+    for (const wc of webContents.getAllWebContents()) {
+      let frames = [];
+      try { if (!wc.isDestroyed()) frames = wc.mainFrame.framesInSubtree; } catch (e) {}
+      for (const f of frames) if (usable(f) && await holds(f, t)) return (r.frame = f);
+    }
+    return null;
+  };
+  r.run = async (t, script) => {
+    const f = await r.find(t);
+    if (!f) return '__gcm_no_page__';
+    let v;
+    try { v = await f.executeJavaScript(script); } catch (e) { return 'fail: ' + ((e && e.message) || e); }
+    return v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v);
+  };
+  r.collect = async (t, prototype, name) => {
+    const f = await r.find(t);
+    if (!f) return '__gcm_no_page__';
+    const dbg = webContents.fromFrame(f).debugger, mine = !dbg.isAttached(), contexts = [];
+    const heard = (_e, method, params) => {
+      if (method === 'Runtime.executionContextCreated' && params.context.auxData && params.context.auxData.isDefault) contexts.push(params.context.id);
+    };
+    dbg.on('message', heard);
+    try {
+      if (mine) dbg.attach('1.3');
+      await dbg.sendCommand('Runtime.enable');
+      await new Promise(done => setTimeout(done, 100));
+      for (const id of contexts) {
+        const test = await dbg.sendCommand('Runtime.evaluate', { expression: t ? '!!(' + t + ')' : 'true', contextId: id, returnByValue: true });
+        if (!test.result || test.result.value !== true) continue;
+        const p = await dbg.sendCommand('Runtime.evaluate', { expression: prototype, contextId: id });
+        if (!p.result || !p.result.objectId) return 'fail: ' + prototype + ' is not an object in the game page';
+        const q = await dbg.sendCommand('Runtime.queryObjects', { prototypeObjectId: p.result.objectId });
+        const n = await dbg.sendCommand('Runtime.callFunctionOn', { objectId: q.objects.objectId, returnByValue: true,
+          functionDeclaration: 'function () { globalThis[' + JSON.stringify(name) + '] = Array.from(this); return String(this.length); }' });
+        return n.result.value;
+      }
+      return 'fail: the game page has no script context';
+    } catch (e) {
+      return 'fail: ' + ((e && e.message) || e);
+    } finally {
+      dbg.removeListener('message', heard);
+      if (mine) { try { await dbg.sendCommand('Runtime.disable'); } catch (e) {} try { dbg.detach(); } catch (e) {} }
+    }
+  };
+  return r;
+})JS";
     }
 
     /// The global the trainer marks its page with - one per trainer, so two never take each other's.
@@ -437,6 +781,9 @@ private:
     std::string mark_;        // the mark of the page attached to; empty while there is none
     unsigned instance_ = 0;   // counts the pages attached to, for getGameInstance()
     std::string cachedWsPath_;
+    std::wstring nodeExe_;    // setNodeProcessName()
+    DWORD nodePid_ = 0;       // the game's main process, once its inspector answered
+    DWORD nodeAsked_ = 0;     // the process openNodeInspector() last asked
 
     // Persistent WebSocket connection handles
     HINTERNET wsSession_ = nullptr;
@@ -750,6 +1097,33 @@ private:
         if (targets.is_discarded() || !targets.is_array())
             return false;
 
+        // With the Node inspector: the target is the game's main process, when the port is its and
+        // not another Node program's.
+        if (nodeMode())
+        {
+            const DWORD pid = findNodeProcess();
+            for (const auto &target : targets)
+            {
+                const std::string wsUrl = target.value("webSocketDebuggerUrl", "");
+                const size_t hostStart = wsUrl.find("//");
+                const size_t pathStart = hostStart == std::string::npos ? std::string::npos : wsUrl.find('/', hostStart + 2);
+                if (target.value("type", "") != "node" || pathStart == std::string::npos)
+                    continue;
+                std::string answer;
+                wsDisconnect();
+                if (pid != 0 && wsEvaluate(wsUrl.substr(pathStart), "String(process.pid)", &answer) && answer == std::to_string(pid))
+                {
+                    outPath = wsUrl.substr(pathStart);
+                    nodePid_ = pid;
+                    portIsGame_ = true;
+                    return true;
+                }
+            }
+            wsDisconnect();
+            std::cerr << "[!] Port " << cdpPort_ << " belongs to another program's inspector, not the game's.\n";
+            return false;
+        }
+
         std::vector<std::string> pages;
         for (const auto &target : targets)
         {
@@ -807,18 +1181,50 @@ private:
         return false;
     }
 
-    bool wsEvaluate(const std::string &wsPath, const std::string &expression, std::string *result)
+    /// Runtime.evaluate over the connection to wsPath. awaitPromise for an expression that gives a
+    /// promise, such as a call to the Node relay, whose answer is what the promise resolves to.
+    bool wsEvaluate(const std::string &wsPath, const std::string &expression, std::string *result, bool awaitPromise = false)
+    {
+        json response;
+        if (!wsCommand(wsPath, "Runtime.evaluate",
+                       {{"expression", expression}, {"returnByValue", true}, {"awaitPromise", awaitPromise}}, response))
+            return false;
+        if (!result)
+            return true;
+
+        // An error the script's own try cannot catch - a syntax error, or DevTools refusing the call -
+        // is a failure too, not a script that returned nothing.
+        result->clear();
+        if (response.contains("error"))
+        {
+            *result = "fail: " + response["error"].value("message", std::string("DevTools refused the call."));
+        }
+        else if (response.contains("exceptionDetails"))
+        {
+            const json &details = response["exceptionDetails"];
+            std::string text = details.value("exception", json::object()).value("description", std::string());
+            if (text.empty())
+                text = details.value("text", std::string("The script threw."));
+            *result = "fail: " + text.substr(0, text.find('\n'));
+        }
+        else if (response.contains("result") && response["result"].contains("value"))
+        {
+            const json &value = response["result"]["value"];
+            *result = value.is_string() ? value.get<std::string>() : value.dump();
+        }
+        return true;
+    }
+
+    /// Sends one DevTools command over the connection to wsPath and waits for its answer: *result is
+    /// the answer's "result", or {"error": ...} when DevTools refused the command. False when the
+    /// connection failed.
+    bool wsCommand(const std::string &wsPath, const std::string &method, const json &params, json &result)
     {
         if (!wsHandle_ && !wsReconnect(wsPath))
             return false;
 
         int msgId = nextMsgId_++;
-
-        json msg = {
-            {"id", msgId},
-            {"method", "Runtime.evaluate"},
-            {"params", {{"expression", expression}, {"returnByValue", true}, {"awaitPromise", false}}}};
-        std::string msgStr = msg.dump();
+        const std::string msgStr = json{{"id", msgId}, {"method", method}, {"params", params}}.dump();
 
         DWORD err = WinHttpWebSocketSend(wsHandle_,
                                          WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
@@ -845,29 +1251,7 @@ private:
 
             if (resp.contains("id") && resp["id"].get<int>() == msgId)
             {
-                if (!result)
-                    return true;
-
-                // An error the script's own try cannot catch - a syntax error, or DevTools refusing
-                // the call - is a failure too, not a script that returned nothing.
-                const json body = resp.value("result", json::object());
-                if (resp.contains("error"))
-                {
-                    *result = "fail: " + resp["error"].value("message", std::string("DevTools refused the call."));
-                }
-                else if (body.contains("exceptionDetails"))
-                {
-                    const json &details = body["exceptionDetails"];
-                    std::string text = details.value("exception", json::object()).value("description", std::string());
-                    if (text.empty())
-                        text = details.value("text", std::string("The script threw."));
-                    *result = "fail: " + text.substr(0, text.find('\n'));
-                }
-                else if (body.contains("result") && body["result"].contains("value"))
-                {
-                    const json &value = body["result"]["value"];
-                    *result = value.is_string() ? value.get<std::string>() : value.dump();
-                }
+                result = resp.contains("error") ? json{{"error", resp["error"]}} : resp.value("result", json::object());
                 return true;
             }
         }
