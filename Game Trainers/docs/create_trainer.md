@@ -101,7 +101,7 @@ For every runtime, confirm you have the tool you need before promising anything.
 | Runtime | Tool (`-Only` name) | Produces |
 |---|---|---|
 | `mono` | `tools/ILSpy/ilspycmd.exe` (`ilspy`) | C# source from `Assembly-CSharp.dll` |
-| `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`) | `dump.cs`, method addresses, metadata |
+| `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`); the scripts in `scripts/trainer_making/il2cpp/` | `dump.cs`, method addresses, metadata; encrypted metadata copied out of the running game; a method's code with its calls named, and its callers |
 | `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game | a C++ SDK of the game's reflected classes |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
 | `cdp`, a Flash game played through Ruffle | `tools/FFDec/ffdec.jar` (`ffdec`), on the user's own Java; `scripts/trainer_making/flash/avm1.py` | the SWF's ActionScript; its action blocks, disassembled and assembled |
@@ -112,6 +112,10 @@ Put the tool's output in a folder **inside the game's install directory**, not i
 For `mono`, dump with `tools\ILSpy\ilspycmd.exe -p -o "<game dir>\GCM_Dump" "<Game>_Data\Managed\Assembly-CSharp.dll"`.
 
 For `il2cpp`, Il2CppDumper refuses metadata newer than it knows ("not a supported version[39]" for Unity 6000.3). Use Cpp2IL for those games. Run it from inside `GCM_Dump`, since it loads plugins from the current folder: `tools\Cpp2IL\Cpp2IL.exe --game-path "<game dir>" --exe-name "<Game>" --use-processor attributeinjector,callanalyzer --output-as diffable-cs --output-to "<game dir>\GCM_Dump\cpp2il"`. Each method then carries its address and the methods that call it directly. A method with no direct callers is either reached indirectly or inlined. Indirect means Unity calls it (such as `Update`), or it's called through a virtual method or a delegate. Inlined means its code was copied into its caller, so hooking it does nothing. Check which one in the disassembly before you rely on a hook.
+
+Some `il2cpp` games ship `global-metadata.dat` **encrypted**: its first four bytes are not `AF 1B B1 FA`, and both dumpers reject it. The game has to decrypt it to run, so copy it out of the running game: launch the game (it is part of the plan the user agrees to in Step 3), wait for its main menu, and run `python -I scripts\trainer_making\il2cpp\dump_metadata.py <exe name> "<game dir>\GCM_Dump\global-metadata.dat"`. It only reads the game's memory. Then give that copy to the dumper in place of the game's own: `tools\Il2CppDumper\Il2CppDumper.exe "<game dir>\GameAssembly.dll" "<game dir>\GCM_Dump\global-metadata.dat" "<game dir>\GCM_Dump\il2cppdumper"`. The script handles the metadata only. If `GameAssembly.dll` is packed or its `il2cpp_*` exports are renamed, that is a separate protection, and this script won't get past it. Its header explains how it finds the metadata.
+
+To **read a method's code**, use `python -I scripts\trainer_making\il2cpp\disasm.py "<game dir>\GameAssembly.dll" "<dump>\script.json" <Class$$Method or 0xRVA> ...`. Use it to see what a hook would catch, whether a method was inlined, or what a method writes. It disassembles with `llvm-objdump` (install LLVM) and names each call, type, MethodInfo and string literal from Il2CppDumper's `script.json`. `--xref <name>` lists the methods that call or reference a target, which finds a method's callers without Cpp2IL. It sees direct calls and RIP-relative references only, not calls through a vtable or a delegate.
 
 For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` beside the game's exe says otherwise. This one sends it to a `GCM_Dump` folder there:
 

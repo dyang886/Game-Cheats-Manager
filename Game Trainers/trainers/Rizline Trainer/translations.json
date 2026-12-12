@@ -1,0 +1,42 @@
+{
+    "en_US": {
+        "Please run the game first.": "Please run the game first.",
+        "Failed to activate.": "Failed to activate.",
+        "Failed to activate / deactivate.": "Failed to activate/deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "Process Name:": "Process Name:",
+        "Process ID:": "Process ID:",
+        "Apply": "Apply",
+        "Rizline Trainer": "Rizline Trainer",
+        "God Mode": "God Mode",
+        "Set Result": "Set Result",
+        "Bad": "Bad",
+        "Miss": "Miss",
+        "Overwrite Best Score": "Overwrite Best Score",
+        "Please open the song list first.": "Please open the song list first.",
+        "There are more misses than notes in this chart.": "There are more misses than notes in this chart.",
+        "Please turn off the Auto Play mod first.": "Please turn off the Auto Play mod first.",
+        "The song is not ready to play yet. Try again in a moment.": "The song is not ready to play yet. Try again in a moment.",
+        "The song did not start, so no result was set.": "The song did not start, so no result was set."
+    },
+    "zh_CN": {
+        "Please run the game first.": "请先运行游戏。",
+        "Failed to activate.": "激活失败。",
+        "Failed to activate / deactivate.": "激活/停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "Process Name:": "进程名称：",
+        "Process ID:": "进程 ID:",
+        "Apply": "应用",
+        "Rizline Trainer": "《律动轨迹》修改器",
+        "God Mode": "无敌模式",
+        "Set Result": "设置成绩",
+        "Bad": "Bad",
+        "Miss": "Miss",
+        "Overwrite Best Score": "覆盖最佳成绩",
+        "Please open the song list first.": "请先打开歌曲列表。",
+        "There are more misses than notes in this chart.": "Miss 数超过了此谱面的音符数。",
+        "Please turn off the Auto Play mod first.": "请先关闭自动游玩模组。",
+        "The song is not ready to play yet. Try again in a moment.": "歌曲尚未准备好，请稍后再试。",
+        "The song did not start, so no result was set.": "歌曲未能开始，未设置成绩。"
+    }
+}
