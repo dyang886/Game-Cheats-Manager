@@ -1,8 +1,9 @@
+opencc
 packaging
 polib
 psutil
-PyQt6==6.9.1
 pypinyin
+PyQt6==6.9.1
 python-dotenv
 rapidfuzz
 requests
