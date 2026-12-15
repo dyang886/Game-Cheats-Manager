@@ -70,6 +70,12 @@ msgstr "Enviar trainer"
 msgid "Browse All Trainers"
 msgstr "Ver todos os trainers"
 
+msgid "Show Window"
+msgstr "Mostrar janela"
+
+msgid "Exit"
+msgstr "Sair"
+
 msgid "Launch"
 msgstr "Iniciar"
 
@@ -214,6 +220,9 @@ msgstr "Falha ao traduzir. Atualize os dados de tradução."
 msgid "Searching..."
 msgstr "Pesquisando..."
 
+msgid "Search failed, please update trainer search data."
+msgstr "Falha na pesquisa. Atualize os dados de pesquisa de trainers."
+
 msgid "Translating search results..."
 msgstr "Traduzindo resultados da pesquisa..."
 
@@ -222,12 +231,6 @@ msgstr "Nenhum resultado de pesquisa encontrado."
 
 msgid "An error occurred while searching for trainers: "
 msgstr "Ocorreu um erro ao pesquisar trainers: "
-
-msgid "Translating keywords..."
-msgstr "Traduzindo palavras-chave..."
-
-msgid "Search failed, please update trainer search data."
-msgstr "Falha na pesquisa. Atualize os dados de pesquisa de trainers."
 
 msgid "Search from FLiNG success!"
 msgstr "Pesquisa no FLiNG concluída!"
@@ -442,6 +445,12 @@ msgstr "Idioma:"
 
 msgid "Launch app on system startup"
 msgstr "Iniciar o aplicativo com o Windows"
+
+msgid "Minimize to system tray on close"
+msgstr "Minimizar para a bandeja do sistema ao fechar"
+
+msgid "Minimize window on trainer launch"
+msgstr "Minimizar a janela ao iniciar um trainer"
 
 msgid "Check for software update at startup"
 msgstr "Verificar atualizações do aplicativo ao iniciar"

@@ -13,7 +13,8 @@ import webbrowser
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
-from PyQt6.QtWidgets import QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMainWindow, QMessageBox, QStatusBar, QVBoxLayout, QWidget
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+from PyQt6.QtWidgets import QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget
 from tendo import singleton
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtSvgWidgets import QSvgWidget
@@ -31,6 +32,10 @@ from threads.other_threads import AnnouncementFetchWorker, FetchCTData, FetchFli
 from threads.update_trainers_thread import UpdateTrainers
 
 
+# Pipe names are machine-wide
+INSTANCE_SERVER_NAME = f"GameCheatsManager-{os.environ.get('USERNAME', '')}"
+
+
 class GameCheatsManager(QMainWindow):
 
     def __init__(self):
@@ -40,9 +45,16 @@ class GameCheatsManager(QMainWindow):
         try:
             self.single_instance_checker = singleton.SingleInstance()
         except singleton.SingleInstanceException:
+            self.show_running_instance()
             sys.exit(1)
         except Exception as e:
             print(str(e))
+
+        # A second launch connects here to show the window; UserAccessOption admits it even if this instance is elevated
+        self.instanceServer = QLocalServer(self)
+        self.instanceServer.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        self.instanceServer.newConnection.connect(self.on_instance_connection)
+        self.instanceServer.listen(INSTANCE_SERVER_NAME)
 
         self.setWindowTitle("Game Cheats Manager")
         self.setWindowIcon(QIcon(resource_path("assets/logo.ico")))
@@ -148,6 +160,23 @@ class GameCheatsManager(QMainWindow):
         browseAllTrainersAction = QAction(tr("Browse All Trainers"), self)
         browseAllTrainersAction.triggered.connect(self.browse_all_trainers)
         menu.addAction(browseAllTrainersAction)
+
+        # System tray icon
+        self.trayIcon = QSystemTrayIcon(QIcon(resource_path("assets/logo.ico")), self)
+        self.trayIcon.setToolTip("Game Cheats Manager")
+        self.trayIcon.activated.connect(self.on_tray_activated)
+        trayMenu = QMenu(self)
+
+        showWindowAction = QAction(tr("Show Window"), self)
+        showWindowAction.triggered.connect(self.restore_window)
+        trayMenu.addAction(showWindowAction)
+
+        exitAction = QAction(tr("Exit"), self)
+        exitAction.triggered.connect(self.exit_app)
+        trayMenu.addAction(exitAction)
+
+        self.trayIcon.setContextMenu(trayMenu)
+        self.trayIcon.setVisible(settings["minimizeToTrayOnClose"])
 
         # Status bar setup
         self.statusbar = QStatusBar()
@@ -289,9 +318,45 @@ class GameCheatsManager(QMainWindow):
     # Core functions
     # ===========================================================================
     def closeEvent(self, event):
+        if settings["minimizeToTrayOnClose"]:
+            event.ignore()
+            self.hide()
+        else:
+            self.exit_app()
+
+    def exit_app(self):
         self.cleanup_launch_junctions()
-        super().closeEvent(event)
         os._exit(0)
+
+    def restore_window(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def update_tray_icon(self):
+        self.trayIcon.setVisible(settings["minimizeToTrayOnClose"])
+        # Never leave the window hidden with no tray icon to bring it back
+        if not settings["minimizeToTrayOnClose"] and self.isHidden():
+            self.restore_window()
+
+    def on_tray_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.restore_window()
+
+    @staticmethod
+    def show_running_instance():
+        # ASFW_ANY: let the running instance take the foreground
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)
+        socket = QLocalSocket()
+        socket.connectToServer(INSTANCE_SERVER_NAME)
+        if socket.waitForConnected(1000):
+            socket.disconnectFromServer()
+
+    def on_instance_connection(self):
+        while self.instanceServer.hasPendingConnections():
+            self.instanceServer.nextPendingConnection().deleteLater()
+        self.restore_window()
 
     def show_announcement(self, data):
         dialog = AnnouncementDialog(data, self)
@@ -638,9 +703,10 @@ class GameCheatsManager(QMainWindow):
                     print(f"Cheat Engine launch path: {ceExecutable}")
                     print(f"Cheat table launch path: {trainerPath}")
                     verb = "runas" if settings["launchCTAsAdmin"] else "open"
-                    ctypes.windll.shell32.ShellExecuteW(
+                    result = ctypes.windll.shell32.ShellExecuteW(
                         None, verb, ceExecutable, f'"{trainerPath}"', os.path.dirname(ceExecutable), 1
                     )
+                    self.on_trainer_launched(result)
                     return
 
                 # Get a safe ASCII path to prevent legacy trainers from crashing
@@ -656,11 +722,17 @@ class GameCheatsManager(QMainWindow):
 
                 launchAsAdmin = settings["launchCTAsAdmin"] if isCheatEngine else settings["launchAsAdmin"]
                 verb = "runas" if launchAsAdmin and trainerExt == ".exe" else "open"
-                ctypes.windll.shell32.ShellExecuteW(
+                result = ctypes.windll.shell32.ShellExecuteW(
                     None, verb, trainerPath, None, trainerDir, 1
                 )
+                self.on_trainer_launched(result)
         except Exception as e:
             print(str(e))
+
+    def on_trainer_launched(self, result):
+        # ShellExecuteW returns above 32 on success
+        if result > 32 and settings["minimizeOnTrainerLaunch"]:
+            self.showMinimized()
 
     def delete_trainer(self):
         index = self.installedListBox.currentRow()
@@ -1143,6 +1215,8 @@ class GameCheatsManager(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    # Closing a toast while the window is in the system tray must not quit the app
+    app.setQuitOnLastWindowClosed(False)
 
     # Load the selected font
     primary_font_path = font_config[settings["language"]]

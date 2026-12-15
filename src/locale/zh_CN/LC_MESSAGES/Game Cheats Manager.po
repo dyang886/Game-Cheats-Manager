@@ -70,6 +70,12 @@ msgstr "上传修改器"
 msgid "Browse All Trainers"
 msgstr "查看所有修改器"
 
+msgid "Show Window"
+msgstr "显示主窗口"
+
+msgid "Exit"
+msgstr "退出"
+
 msgid "Launch"
 msgstr "启动"
 
@@ -214,6 +220,9 @@ msgstr "翻译失败，请更新翻译数据。"
 msgid "Searching..."
 msgstr "搜索中..."
 
+msgid "Search failed, please update trainer search data."
+msgstr "搜索失败，请更新修改器检索数据。"
+
 msgid "Translating search results..."
 msgstr "翻译搜索结果中..."
 
@@ -222,12 +231,6 @@ msgstr "未找到相关修改器。"
 
 msgid "An error occurred while searching for trainers: "
 msgstr "搜索修改器时出错："
-
-msgid "Translating keywords..."
-msgstr "翻译关键词中..."
-
-msgid "Search failed, please update trainer search data."
-msgstr "搜索失败，请更新修改器检索数据。"
 
 msgid "Search from FLiNG success!"
 msgstr "风灵月影搜索成功！"
@@ -442,6 +445,12 @@ msgstr "语言："
 
 msgid "Launch app on system startup"
 msgstr "开机自启"
+
+msgid "Minimize to system tray on close"
+msgstr "关闭时最小化到系统托盘"
+
+msgid "Minimize window on trainer launch"
+msgstr "启动修改器时最小化窗口"
 
 msgid "Check for software update at startup"
 msgstr "软件启动时检查更新"

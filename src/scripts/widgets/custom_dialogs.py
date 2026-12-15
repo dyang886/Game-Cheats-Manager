@@ -186,6 +186,16 @@ class SettingsDialog(QDialog):
         self.launchAppOnStarupCheckbox.setChecked(settings["launchAppOnStartup"])
         settingsWidgetsLayout.addWidget(self.launchAppOnStarupCheckbox)
 
+        # Minimize to system tray on close
+        self.minimizeToTrayCheckbox = QCheckBox(tr("Minimize to system tray on close"))
+        self.minimizeToTrayCheckbox.setChecked(settings["minimizeToTrayOnClose"])
+        settingsWidgetsLayout.addWidget(self.minimizeToTrayCheckbox)
+
+        # Minimize on trainer launch
+        self.minimizeOnLaunchCheckbox = QCheckBox(tr("Minimize window on trainer launch"))
+        self.minimizeOnLaunchCheckbox.setChecked(settings["minimizeOnTrainerLaunch"])
+        settingsWidgetsLayout.addWidget(self.minimizeOnLaunchCheckbox)
+
         # Check software update at startup
         self.checkAppUpdateCheckbox = QCheckBox(tr("Check for software update at startup"))
         self.checkAppUpdateCheckbox.setChecked(settings["checkAppUpdate"])
@@ -246,7 +256,10 @@ class SettingsDialog(QDialog):
         settings["checkAppUpdate"] = self.checkAppUpdateCheckbox.isChecked()
         settings["launchAppOnStartup"] = self.launchAppOnStarupCheckbox.isChecked()
         settings["optimizeDownloadRoutes"] = self.optimizeRoutesCheckbox.isChecked()
+        settings["minimizeToTrayOnClose"] = self.minimizeToTrayCheckbox.isChecked()
+        settings["minimizeOnTrainerLaunch"] = self.minimizeOnLaunchCheckbox.isChecked()
         apply_settings(settings)
+        self.parent().update_tray_icon()
 
         if sys.argv[0].lower().endswith('.exe'):
             app_name = "Game Cheats Manager"

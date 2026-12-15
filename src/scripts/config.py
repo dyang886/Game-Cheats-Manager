@@ -23,7 +23,7 @@ except ImportError:
         raise RuntimeError('Request signing is unavailable in this build')
 
 
-APP_VERSION = "2.5.6-beta.4"
+APP_VERSION = "2.5.6-beta.5"
 
 
 def parse_version(version):
@@ -109,6 +109,8 @@ def load_settings():
         "sortByOrigin": True,
         "checkAppUpdate": True,
         "launchAppOnStartup": False,
+        "minimizeToTrayOnClose": False,
+        "minimizeOnTrainerLaunch": False,
         "showWarning": True,
         "lastSeenAnnouncementId": "",
         "optimizeDownloadRoutes": True,
