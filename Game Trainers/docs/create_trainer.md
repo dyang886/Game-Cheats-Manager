@@ -45,7 +45,7 @@ Find out at the start which one you are working for: `scripts/maintainer/` exist
 **Two things must come from the user before you do anything else:**
 
 1. **Where the game is installed.** Either an exact path (`D:\Program Files\Steam\steamapps\common\Rubinite`) or a description specific enough to resolve in one or two directory listings ("it's in my SteamLibrary on E:").
-2. **What the cheats should do.** A list of options, each with whether it is a toggle or an apply, and any behaviour the user already knows about the game that constrains it.
+2. **What the cheats should do.** A list of options. For each, whether it is a toggle or an apply, if the user has a preference, and any behaviour they already know about the game that constrains it.
 
 > ### ⚠ If the game path is missing, stop and ask
 >
@@ -55,11 +55,21 @@ Find out at the start which one you are working for: `scripts/maintainer/` exist
 
 The feature list matters just as much. "Make a trainer for X" without one leaves you guessing at both the option list and how much of the game you need to understand. Ask for it in the same breath as the path.
 
+**Help the user with the list.** They know what they want in the game, but not always the best way to put it as a cheat. For any option, you can suggest:
+
+- **A better name.** Keep it short and in the game's own words. When the user's name for something is wrong, or is only a description ("the blue currency"), use what the game calls it.
+- **Toggle or apply**, when they did not say, or when the other one suits the cheat better. A toggle is for something that holds while it is on, an apply for a one-off action.
+- **A better way for the cheat to work.** For example, hold a currency at the chosen value instead of adding to it once, offer a table to pick an item from instead of an ID to type, or block the damage itself, so that enemies still attack.
+
+Put your suggestions in the plan in [Step 3](#step-3--show-the-user-the-plan-and-wait), marked as suggestions. A missing detail is something to suggest there, not a reason to stop and ask now. If the game's code later shows a better name or a better way, suggest it then. The user has the last word: never change a cheat's name, type or behaviour without telling them.
+
 ---
 
 ### Step 2 — Diagnose the game
 
 With the path in hand, inspect the install directory. You are answering two questions: **x64 or x86**, and **which of the five runtimes** this game is. For a native game you are also answering which kind of native it is.
+
+**Keep it a quick look.** The plan in Step 3 needs the architecture, the runtime and the saves, and nothing deeper. Do not work out how the cheats will be made yet: the game's code is dumped and read after the user has agreed.
 
 Architecture comes from the PE header of the game executable — the `Machine` field, `0x8664` for x64 and `0x14c` for x86. For Unity games a `<Game>_Data/Mono/x86` or `.../x86_64` folder says the same thing.
 
@@ -96,7 +106,9 @@ Besides packers and the class map, it says whether the game carries its logic in
 >
 > A cheat that cannot be found that way is reported to the user as not done, with what was tried.
 
-For every runtime, confirm you have the tool you need before promising anything. They live in `tools/`, which is gitignored. `.\scripts\setup_tools.ps1` fills it; `-Only <name>` sets up just one tool:
+#### The tools, for after the user has agreed
+
+For the plan, you only need to know which tool the runtime takes. Installing and running it comes after Step 3. The tools live in `tools/`, which is gitignored. `.\scripts\setup_tools.ps1` fills it; `-Only <name>` sets up just one tool:
 
 | Runtime | Tool (`-Only` name) | Produces |
 |---|---|---|
@@ -115,7 +127,7 @@ For `il2cpp`, Il2CppDumper refuses metadata newer than it knows ("not a supporte
 
 Some `il2cpp` games ship `global-metadata.dat` **encrypted**: its first four bytes are not `AF 1B B1 FA`, and both dumpers reject it. The game has to decrypt it to run, so copy it out of the running game: launch the game (it is part of the plan the user agrees to in Step 3), wait for its main menu, and run `python -I scripts\trainer_making\il2cpp\dump_metadata.py <exe name> "<game dir>\GCM_Dump\global-metadata.dat"`. It only reads the game's memory. Then give that copy to the dumper in place of the game's own: `tools\Il2CppDumper\Il2CppDumper.exe "<game dir>\GameAssembly.dll" "<game dir>\GCM_Dump\global-metadata.dat" "<game dir>\GCM_Dump\il2cppdumper"`. The script handles the metadata only. If `GameAssembly.dll` is packed or its `il2cpp_*` exports are renamed, that is a separate protection, and this script won't get past it. Its header explains how it finds the metadata.
 
-To **read a method's code**, use `python -I scripts\trainer_making\il2cpp\disasm.py "<game dir>\GameAssembly.dll" "<dump>\script.json" <Class$$Method or 0xRVA> ...`. Use it to see what a hook would catch, whether a method was inlined, or what a method writes. It disassembles with `llvm-objdump` (install LLVM) and names each call, type, MethodInfo and string literal from Il2CppDumper's `script.json`. `--xref <name>` lists the methods that call or reference a target, which finds a method's callers without Cpp2IL. It sees direct calls and RIP-relative references only, not calls through a vtable or a delegate.
+To **read a method's code**, use `python -I scripts\trainer_making\il2cpp\disasm.py "<game dir>\GameAssembly.dll" <names> <Class$$Method or 0xRVA> ...`. `<names>` is what the game was dumped with: Il2CppDumper's `script.json`, or the `DiffableCs` folder Cpp2IL wrote. Use it to see what a hook would catch, whether a method was inlined, or what a method writes. It disassembles with `llvm-objdump` (install LLVM) and names each call, type, MethodInfo and string literal, and shows the value of most float constants. `--xref <name>` lists the methods that call or reference a target, which finds a method's callers whichever dumper you used. It sees direct calls and RIP-relative references only, not calls through a vtable or a delegate.
 
 For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` beside the game's exe says otherwise. This one sends it to a `GCM_Dump` folder there:
 
@@ -171,7 +183,7 @@ Installing a tool and running it come after the user has agreed to the plan in S
 
 ---
 
-### Step 3 — Tell the user the plan, and wait
+### Step 3 — Show the user the plan, and wait
 
 What comes next happens on the user's PC and touches their game:
 - tools are downloaded into this repo;
@@ -180,63 +192,57 @@ What comes next happens on the user's PC and touches their game:
 - its windows are captured and input is sent to them;
 - a test can change their save.
 
-**The user agrees to that before it starts.** After diagnosing, stop. Tell them the whole plan in plain words and wait for their answer. Install, dump, launch and attach nothing until they agree.
+**The user agrees to that before it starts.** After the quick look in Step 2, stop, send them the plan and wait for their answer. Install, dump, launch and attach nothing until they agree.
 
-The plan says:
+**Keep the plan short.** The user should see at a glance which cheats they will get, and what they need to know before saying yes. It has three parts:
 
-- **What you found.** Give the architecture and the runtime: for `mono` the .NET level, for `none` the case. Then the go/no-go for each cheat. A cheat you have doubts about is named as doubtful now; the user should not find out later that it is impossible.
-- **The saves.** Say where the game keeps them and where your backup is. If you could not find them, say where you looked, on the PC and online, and ask (see [Find the saves, and back them up](#find-the-saves-and-back-them-up)).
-- **What gets installed, and where.** Name the tools `setup_tools.ps1` puts in `tools/`, inside this repo, and nothing outside it. Cheat Engine is the user's own; setup adds one file to its `autorun` folder.
-- **What is written into the game's folder.** That is the dump folder, plus, for `ue`, `Dumper-7.ini` beside the exe and Dumper-7 injected into the running game. None of the game's own files is changed.
-- **Whether the game will run, and who starts it.** The game can be launched whenever the work needs it. Say when, and how (through Steam, or from the exe), and offer to let the user start it themselves.
-- **What you will do on the screen.** You capture the game's and the trainer's windows: those windows only, never the rest of the screen. Input goes to them as window messages, which leave the user's mouse and keyboard alone. Real input moves the cursor and takes the foreground; use it only when the user agrees at the time. The trainer is started without administrator rights so that it can be clicked.
-- **What the user must do, and for how long.** It may be nothing, or loading a save. For a truly native game, they must be at the game for the whole session, doing what you ask.
-- **What can be affected**, and how you contain it:
-  - the save, and its cloud copy;
-  - achievements, leaderboards and anything online;
-  - the game itself, which can crash (under a debugger) or need a restart (a payload fix).
+1. **The full feature list.** A table of every cheat the user asked for, in their order, each marked toggle or apply. A short note goes only where a row needs one:
+   - your suggestion for its name, its type or how it works, with the reason in a few words;
+   - what the user will type or pick, such as a value or a table of items;
+   - a doubt you already have about it.
+2. **Primary notices.** One or two lines each, and only those that apply:
+   - **Saves:** where they are and where your backup is, or that you could not find them (see [Find the saves, and back them up](#find-the-saves-and-back-them-up)).
+   - **On your PC:** the tool that goes into this repo's `tools/`, and the dump folder in the game's folder. For `ue`, also `Dumper-7.ini` beside the game's exe, and Dumper-7 injected into the running game. For `none`, also Cheat Engine, with one file added to its `autorun` folder.
+   - **Testing:** that the game will be started and by whom, that you capture only its window and the trainer's, and what a test can change: the save and its cloud copy, achievements, leaderboards.
+   - **From the user:** what they must do and for how long, when it is more than nothing. For a truly native game, that is being at the game for the whole session.
+3. **The question** whether to go ahead.
 
-  The saves are backed up already. Where the game allows it, switch off saving and posting during tests, and put back what changed afterwards. A game with online play or anti-cheat is never tested online.
-- **How the cheats are tested.** What is tested is each cheat's logic, in the running game. The trainer's window is not tested: the framework's UI is tested on its own. For `mono`, `il2cpp`, `ue` and `cdp`, the logic is written from the files, so it is tested in the game once built (Step 8), through the trainer or directly, whichever suits. For `none`, each cheat is proven live in the game as it is found, and is not tested again.
+**Leave out how it will be done:** which code each cheat changes, how the tools work, the steps of the work, how each cheat is tested. The user can ask. Do not dump or analyse the game to write the plan either. If reading the code later shows that a cheat cannot be done, or should be done differently, tell the user then.
 
-End with the question, and wait. If the user wants part of it done differently, adjust the plan and keep to it. For example, they may start the game themselves, want no input sent at all, or keep testing for themselves. Anything the plan does not cover is asked about when it comes up.
+An example to adapt, for a Unity game:
 
-Three plans to adapt, one per kind of game, each written for saves that were found. When they were not, the plan says so in their place, for example:
-
-> I couldn't find where *&lt;Game&gt;* keeps its saves. I looked in the usual folders on your PC (Documents, Saved Games, AppData, Steam's userdata) and online. If you know where they are, tell me and I'll back them up before anything else; otherwise, please back them up yourself before I start.
-
-The three plans:
-
-> **Here is how I'd make the *&lt;Game&gt;* trainer.** It's a 64-bit Unity game using Mono, built at the .NET Standard level, so its code can be read directly. All five cheats look doable.
+> **Plan for the *&lt;Game&gt;* trainer** (64-bit Unity game)
 >
-> 1. **Tools.** I'll install ILSpy, a C# decompiler, into this repo's `tools/` folder. Nothing else on your PC is touched.
-> 2. **Reading the game's code.** I'll decompile the game's scripts (`Assembly-CSharp.dll`) into a new `GCM_Dump` folder inside the game's folder and find what each cheat has to change. The game's own files stay as they are, and you can delete `GCM_Dump` afterwards.
-> 3. **Writing and building the trainer**, in English and Chinese, first as a test build.
-> 4. **Testing the cheats in the game.** This needs the game running with a save loaded. I can start it through Steam, or you can; tell me which save to use. I'll run each cheat in the game and check that it does what it should, undoes it when switched off, and refuses with the right message where it should. Mostly I'll do that through the trainer, which I'll start without administrator rights so that I can click it. To see what happens, I'll take pictures of the game's window and the trainer's window: only those two windows, never the rest of your screen. My clicks are messages sent to the trainer's window, so your mouse and keyboard stay free. If something can only be checked with your real mouse, I'll ask first.
-> 5. **What this can change.** Testing changes the loaded save, and Steam Cloud will sync it. I've already backed up your saves from `<save folder>` to `backups\<Game>\<date>` in this repo, and I can put them back afterwards. If I fix a cheat while testing, the game has to restart before the fix loads.
+> | # | Cheat | Type | Note |
+> |---|---|---|---|
+> | 1 | God Mode | Toggle | |
+> | 2 | Set Coins | Toggle | You type the value |
+> | 3 | Set Gems | Toggle | You didn't say which type; I suggest a toggle, like Set Coins |
+> | 4 | Damage Multiplier | Toggle | You wrote "super damage"; I suggest this name, since you choose how much |
+> | 5 | Spawn Item | Apply | With a table to pick the item from |
+>
+> - **Saves:** backed up from `<save folder>` to `backups\<Game>\<date>` in this repo.
+> - **On your PC:** I'll put a decompiler in this repo's `tools/` folder, and the game's code in a new `GCM_Dump` folder inside the game's folder. The game's own files stay as they are.
+> - **Testing:** I'll start the game through Steam, or you can, and try every cheat in it. I only capture the game's window and the trainer's, and your mouse and keyboard stay free. Testing changes your save, which Steam Cloud syncs, and achievements can unlock. I'll put the save back afterwards.
 >
 > Shall I go ahead?
 
-> **Here is how I'd make the *&lt;Game&gt;* trainer.** It's a 32-bit native game, but its gameplay is written in Lua, a script language it runs inside itself. That means I can read the game's scripts and build each cheat from the game's own functions. The scripts are encrypted, so making them readable comes first. Four of the five cheats look doable; whether the fifth is depends on what the scripts show.
->
-> 1. **Tools.** Cheat Engine 7.7: your own, or Game Cheats Manager can download it. I'll set up its scripting plugin in this repo's `tools/` folder. That adds one file to Cheat Engine's `autorun` folder, and the file does nothing unless Cheat Engine is started through this repo's script.
-> 2. **Reading the game's scripts.** I'll decrypt and list them into a `gcm_dump` folder inside the game's folder. The game's own files stay as they are.
-> 3. **Working live in the game.** I'll start the game through Steam, start Cheat Engine and attach it to the game. Then I'll add a small hook to the running game that lets me run Lua inside it. The hook lives in memory only and is gone when the game closes. Each cheat is built and proven by running it in the game. I'll see the game by capturing its window and get around its menus with window messages, so your mouse and keyboard stay free unless I ask. The game pauses whenever it isn't the active window; I'll wake it with window messages rather than taking over your screen.
-> 4. **What you'll need to do.** Probably nothing beyond leaving the game open; I'll ask if a step needs you.
-> 5. **What this can change.** Testing plays real levels. The game saves progress at once, Steam Cloud syncs it, scores go to the leaderboards and achievements can unlock. I've already backed up your saves from `<save folder>` to `backups\<Game>\<date>` in this repo. During testing I'll also switch off saving and online posting inside the game, and afterwards I'll put back everything that changed. A mistake in a test script can crash the game; nothing is lost but the session.
-> 6. **The trainer** is built from the scripts already proven in the game, so the cheats aren't tested a second time at the end.
->
-> Shall I go ahead?
+Notices that other games need:
 
-> **Here is how I'd make the *&lt;Game&gt;* trainer.** It's a 64-bit native game with no scripting layer, so the cheats have to be found live with Cheat Engine, which watches the game's memory while you play. This is the slowest kind of trainer: expect a long session, and I'll need you at the game throughout. Infinite ammo and god mode are usually findable. *&lt;Cheat&gt;* may not be, and if it isn't I'll say so.
->
-> 1. **Tools.** Cheat Engine 7.7 (your own, or downloaded through Game Cheats Manager), with its scripting plugin set up in this repo's `tools/` folder. That adds one file to Cheat Engine's `autorun` folder, which acts only when I start Cheat Engine.
-> 2. **A first look at the game.** I'll read the class names out of the game's exe into a `gcm_dump` folder inside the game's folder.
-> 3. **The live session.** With the game running and Cheat Engine attached, I'll ask you to do specific things in the game, like "take one hit" or "fire twice", while Cheat Engine watches what changes. I'll group my requests so I don't interrupt you often. I'll read numbers off the game by capturing its window, and only that window. I may also press keys or click menus in it with window messages. I'll use your real mouse only if you agree at the time.
-> 4. **Trying each cheat.** Each one is tried as a temporary change to the game's memory, then removed; nothing on disk changes. Cheat Engine's debugger can freeze or crash the game, so save often.
-> 5. **What this can change.** Your save changes as you play; I've already backed it up from `<save folder>` to `backups\<Game>\<date>` in this repo. No online play during the session. The trainer is built from what was proven live, so the cheats aren't tested a second time at the end.
->
-> Shall I go ahead?
+- **The saves were not found:**
+  > **Saves:** I couldn't find them in the usual folders on your PC (Documents, Saved Games, AppData, Steam's userdata) or online. If you know where they are, tell me and I'll back them up first; otherwise, please back them up yourself before I start.
+- **A native game written in Lua:**
+  > **On your PC:** this needs Cheat Engine 7.7, your own or downloaded through Game Cheats Manager. I'll add one file to its `autorun` folder, which does nothing unless I start Cheat Engine.
+  >
+  > **Testing:** I'll attach Cheat Engine to the running game and try each cheat there. A mistake can crash the game.
+- **A truly native game:** the same two, and:
+  > **From you:** this is the slowest kind of trainer. I'll need you at the game for the whole session, doing small things I ask for, like "take one hit". Some cheats may turn out not to be findable; I'll tell you which.
+
+**These hold through the whole job, whether or not the plan mentions them:**
+
+- Keep to what was agreed. If the user wants part of it done differently, such as starting the game themselves, having no input sent at all, or doing the testing themselves, adjust the plan. Ask about anything it does not cover when it comes up.
+- Capture the game's and the trainer's windows only, never the rest of the screen. Send input as window messages. Real input takes over the user's mouse and keyboard: ask at the time, each time you need it.
+- Never test a game with online play or anti-cheat online. Where the game allows it, keep the tests themselves from saving and posting scores, and put back what they changed. That is for testing only and does not go into the trainer.
 
 ---
 
@@ -493,7 +499,7 @@ The trainer route, step by step; take from it what your way of testing needs:
    - Restore the saves from the backup (`saves.ps1 restore`) if the tests changed them, unless the user wants to keep the changes.
    - Close the game only if you started it, and ask if unsure.
    - Build Release last. Debug and Release share `build/bin/`, and on the maintainer's machine the Release build records the trainer.
-8. **Report each cheat** as tested and working, tested and fixed, or not tested and why: it needs a later level, needs real input, or the game runs elevated. Say how you tested it. A cheat that was not tested is said to be untested, plainly.
+8. **Report each cheat** as tested and working, tested and fixed, or not tested and why: it needs a later level, needs real input, or the game runs elevated. Say how you tested it. A cheat that was not tested is said to be untested, plainly. If a cheat's name, type or behaviour ended up different from the list the user agreed to, say what changed and why.
 
 When you hand back a **payload fix** without having tested it in the game, tell the user to restart the game first, for the reason in item 6.
 
@@ -501,10 +507,10 @@ When you hand back a **payload fix** without having tested it in the game, tell 
 
 ### Checklist
 
-1. Game path and feature list obtained from the user — **ask and stop if either is missing**
+1. Game path and feature list obtained from the user — **ask and stop if either is missing**; better names, types or ways for a cheat to work suggested where you have them
 2. Architecture and runtime determined from the install directory; for `mono`, the .NET level too (`netstandard.dll` in `Managed/` or not); for `none`, the case, from recon
 3. Saves found and backed up to `backups\<Game>\` before anything touched the game, or reported as not found in the plan
-4. **The plan told to the user and agreed to** before anything was installed, dumped, launched or attached
+4. **The short plan shown to the user and agreed to** (every cheat with toggle or apply, the primary notices, no implementation) before anything was installed, dumped, launched or attached
 5. `none` runtime → [native_trainer_discovery.md](native_trainer_discovery.md): every cheat proven live (the Cheat Engine loop, or the Lua runner); CE patches and the runner removed; `verify_aobs.py` clean
 6. Dump tool run, artifacts left inside the game's install directory
 7. Folder created with the seven files, named `<Game Name> Trainer`, `_` for any `": "`

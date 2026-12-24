@@ -46,7 +46,7 @@ The scripts are in `scripts/trainer_making/`, and the tools they drive in `tools
 | | `window.ps1` | List windows; bring one to the front; `wake` a game that stops in the background; close one |
 | | `input.ps1` | Clicks, drags, keys and text to one window |
 
-The screen tools share one coordinate system: the window's client area, in the pixels of a `capture_window.ps1` image at `-Scale 1`, whatever the monitor's DPI scaling. By default, `input.ps1` **posts** its input to the window as messages. The user's cursor and keyboard stay where they are, and the game does not need to be in front. A game that reads raw input or DirectInput ignores posted messages. For those, `-Real` sends device-level input: the window comes to the front and the user's cursor moves. **Ask the user before using it**, and only use it if the plan included it.
+The screen tools share one coordinate system: the window's client area, in the pixels of a `capture_window.ps1` image at `-Scale 1`, whatever the monitor's DPI scaling. By default, `input.ps1` **posts** its input to the window as messages. The user's cursor and keyboard stay where they are, and the game does not need to be in front. A game that reads raw input or DirectInput ignores posted messages. For those, `-Real` sends device-level input: the window comes to the front and the user's cursor moves. **Ask the user before using it**, each time you need it.
 
 ---
 
