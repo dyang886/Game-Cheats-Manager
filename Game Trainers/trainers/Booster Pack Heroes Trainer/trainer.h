@@ -68,16 +68,45 @@ public:
     }
 
     /// Every booster pack and box of packs in a battle opens by itself once it has landed, as if the
-    /// cursor had. One frozen in ice opens when the ice breaks, which stays up to the player.
+    /// cursor had. Ice around one breaks by itself too, once it has slid onto the screen. Ice around a
+    /// hero or a monster stays up to the player.
     bool autoOpenPacks(bool enable, std::string &message)
     {
         return invokeCheat("AutoOpenPacks", {enable, 0, 0.0f}, message);
+    }
+
+    /// Packs draw only cards of one rarity, and what they give comes out buffed. Either half can be left
+    /// to the game. Rarity 5 makes an Interloper of every pack that can hold one, also where the game
+    /// has none left to show: it counts as found, as any other. A foil still needs its card discovered.
+    bool setPackContents(bool enable, int rarity, int buff, std::string &message)
+    {
+        return invokeCheat("SetPackContents", {enable, rarity, 0.0f, buff}, message);
+    }
+
+    /// Both lists give the numbers IL2CPP.cpp's Rarity and Buff have.
+    bool rarityList(std::string &rows, std::string &)
+    {
+        rows = "0>Any\n1>Common\n2>Rare\n3>Epic\n4>Legendary\n5>Interloper\n";
+        return true;
+    }
+
+    bool buffList(std::string &rows, std::string &)
+    {
+        rows = "0>None\n1>Foil\n2>Giant\n3>Charged\n4>3 Legacy Stars\n5>All\n";
+        return true;
     }
 
     /// One pack per line, as id>asset name; translations.json has the name the game shows.
     bool packList(std::string &rows, std::string &message)
     {
         return Il2CppBase::invokeCheat("GetPackList", message, &rows);
+    }
+
+    /// Every enemy that spawns or changes form while on is foil. One already there stays as it is, and so
+    /// do bosses. A foil enemy drops Foilium only until its kind has dropped it a few times, as always.
+    bool foilEnemies(bool enable, std::string &message)
+    {
+        return invokeCheat("FoilEnemies", {enable, 0, 0.0f}, message);
     }
 
     /// Hits, poison and the other effects that drain health take nothing from a hero or its shield,
@@ -89,10 +118,11 @@ public:
         return invokeCheat("InvincibleHeroes", {enable, 0, 0.0f}, message);
     }
 
-    /// Everything the cursor damages, monsters and packs alike. Its damage to confused heroes stays as it is.
-    bool cursorDamage(bool enable, float multiplier, std::string &message)
+    /// Everything the cursor damages, monsters and packs alike, and what it heals heroes for where it
+    /// heals them instead of damaging monsters. Its damage to confused heroes stays as it is.
+    bool cursorMultiplier(bool enable, float multiplier, std::string &message)
     {
-        return invokeCheat("CursorDamage", {enable, 0, multiplier}, message);
+        return invokeCheat("CursorMultiplier", {enable, 0, multiplier}, message);
     }
 
 private:
@@ -102,6 +132,7 @@ private:
         int32_t enable = 0;
         int32_t value = 0;
         float multiplier = 0.0f;
+        int32_t buff = 0; // Set Pack Contents has two numbers: the rarity is its value
     };
 
     /// Lets the cheats above pass CheatArgs as a braced list; the base sends it and passes the

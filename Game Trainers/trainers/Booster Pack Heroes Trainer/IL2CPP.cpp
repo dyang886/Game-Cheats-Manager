@@ -3,15 +3,17 @@
 // the game and answers through gcm::Serve() (NativePayload.h): "OK", or the reason it refused.
 //
 // The two invincibility toggles and the cursor multiplier are flags that hooks on the game's damage
-// methods read. The currencies are held from a hook on GameManager.Update, which runs every frame
-// for the whole session: a value that moved is put back, and the game's own change event is raised
-// so its screens follow. Spawning a pack is a one-off, run on the main thread through
-// gcm::RunCheat() from the same hook. Opening the packs on the ground goes with the cursor's own
-// damage tick, which only comes while a battle runs and nothing freezes it. Game methods are called
-// through il2cpp_runtime_invoke, so a managed exception comes back as text rather than unwinding
-// through here.
+// and healing methods read. The currencies are held from a hook on GameManager.Update, which runs
+// every frame for the whole session: a value that moved is put back, and the game's own change
+// event is raised so its screens follow. Spawning a pack is a one-off, run on the main thread
+// through gcm::RunCheat() from the same hook. Opening the packs on the ground, and breaking the ice
+// some arrive in, goes with the cursor's own damage tick, which only comes while a battle runs and
+// nothing freezes it. What a pack gives is decided where the game picks its cards, rolls for foil and
+// an Interloper, and puts a card down. Game methods are called through il2cpp_runtime_invoke, so a managed exception
+// comes back as text rather than unwinding through here.
 #pragma warning(disable : 4996)
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +21,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "NativePayload.h"
 #include "il2cpp/il2cpp.h"
@@ -31,6 +34,28 @@ struct CheatArgs
     int32_t enable;
     int32_t value;
     float multiplier;
+    int32_t buff;
+};
+
+/// What Set Pack Contents makes packs give, by the numbers of the trainer's Rarity List. From common
+/// to legendary they are the game's HeroRarity and one.
+enum Rarity : int32_t
+{
+    kAnyRarity = 0,
+    kCommon = 1,
+    kLegendary = 4,
+    kInterloper = 5,
+};
+
+/// And of its Buff List.
+enum Buff : int32_t
+{
+    kNoBuff = 0,
+    kFoil = 1,
+    kGiant = 2,
+    kCharged = 3,
+    kLegacyStars = 4,
+    kAllBuffs = 5,
 };
 
 namespace
@@ -50,6 +75,12 @@ constexpr float kShieldHeadroom = 1e9f;
 /// A hit from which TakeDamage opens a pack or a box at once, whatever health it has left.
 constexpr float kOpeningHit = 1e9f;
 
+/// DamagePopupKind: the number the cursor's own hits show.
+constexpr int32_t kPopupHeroDamage = 0;
+
+/// The most Legacy Stars a hero takes: maxStacks of the game's RankUp status.
+constexpr int32_t kMaxLegacyStars = 3;
+
 constexpr const char *kStartBattle = "Please start a battle first.";
 constexpr const char *kNoSuchPack = "There is no booster pack with this ID.";
 
@@ -66,13 +97,20 @@ struct Currency
     int raiseParams = 0;               // 1 when the event carries the new amount
 };
 
+/// The static List a class keeps of every one of its objects in the battle.
+struct Roster
+{
+    Il2CppClass *klass = nullptr;
+    FieldInfo *all = nullptr;
+    int items = 0, size = 0; // the list's _items and _size
+};
+
 /// Something that lies on the ground until hits open it: a booster pack, or a box of them.
 struct Openable
 {
-    FieldInfo *all = nullptr; // static List of every one in the battle
-    int items = 0, size = 0;  // that list's _items and _size
-    int slide = 0;            // the coroutine moving a thrown one to where it lands, null once there
-    int popIn = 0;            // the coroutine of its appearing, null once done; 0 for one with none
+    Roster roster;
+    int slide = 0; // the coroutine moving a thrown one to where it lands, null once there
+    int popIn = 0; // the coroutine of its appearing, null once done; 0 for one with none
     const MethodInfo *hit = nullptr; // TakeDamage(float): ignores one that is opened, held or being destroyed
 };
 
@@ -114,9 +152,66 @@ struct Game
 
     // CursorDamagePerSecond
     void *cursorHit = nullptr;  // HitArea(Vector2, float, float, bool, int, bool)
+    void *cursorHeal = nullptr; // HealHeroesInHits(int, float, SpellDefinition)
     void *cursorTick = nullptr; // ApplyTick(float, float): every time the cursor may deal damage
 
     Openable packs, boxes;
+
+    // IceCube: ice that breaks after a number of hits. It holds a pack, a box, a hero or a monster.
+    Roster iceCubes;
+    int iceEntering = 0;       // _entering: still sliding in from outside the screen
+    int iceShatterPending = 0; // _shatterPending: set by the last hit, breaks it later that frame
+    int iceOnShatter = 0;      // _onShatter: what puts the pack or box on the ground, null for the others
+
+    // FrozenPack: a relic hunt's pack, in ice with health of its own
+    Roster frozenPacks;
+    int frozenEntered = 0;                  // _enteredPlayfield: all of it is on the screen
+    int frozenHealth = 0;                   // _currentHp
+    const MethodInfo *frozenHit = nullptr; // ApplyDamage(float, DamagePopupKind): ignores one already broken
+
+    // Cards that have a rarity
+    Il2CppClass *heroCard = nullptr, *tomeCard = nullptr;
+    int heroCardRarity = 0, tomeCardRarity = 0;
+
+    // The cards a pack draws from: a List<WeightedCard>
+    int poolItems = 0, poolSize = 0;
+    int poolCard = 0; // WeightedCard.card
+    const MethodInfo *poolNew = nullptr, *poolAdd = nullptr;
+
+    // BoosterPack: what comes out of one
+    void *buildPool = nullptr; // static BuildPoolForWeightedPick(...): the cards it can draw now, sometimes the pack's own list
+    void *pickCard = nullptr;  // static PickWeightedCardWithRareTilt(List, float, BoosterPackDefinition): draws one
+    void *spawnCard = nullptr; // SpawnCard(...): puts one down
+    void *open = nullptr;      // OpenAndDestroy()
+    void *preRoll = nullptr;   // TryPreRollOpenContents(): settles the contents, Interloper first, at the first hit
+    const MethodInfo *preRollMethod = nullptr;
+    int packDefinition = 0;
+    int packOpened = 0;
+    int packDestroyed = 0;     // _destroyedByMonsters: it opens to nothing
+    int packPreRolled = 0;     // _preRollAttempted
+    int packPreview = 0;       // _previewCard: the card an upgrade shows on the pack, drawn before the rest
+    int packLegacy = 0;        // _isLegacy: grows stronger while unopened
+    int packGiant = 0;         // _guaranteedGiant: its heroes come out giant
+    int packStars = 0;         // _jackpotLegacyStars: stars its heroes and tomes come out with
+
+    // FoilManager
+    void *rollFoil = nullptr;                 // RollIsFoil(BoosterPackDefinition, ScriptableObject)
+    const MethodInfo *foilEligible = nullptr; // IsFoilEligible(ScriptableObject): a card already discovered
+    const MethodInfo *foilExists = nullptr;   // static CanRollFoil(ScriptableObject)
+
+    // Interlopers
+    const MethodInfo *interloperConfig = nullptr; // static InterloperManager.get_Config()
+    const MethodInfo *interloperTier = nullptr;   // InterloperConfig.TryGetPackTier(BoosterPackDefinition, out): a pack that can hold one
+    FieldInfo *interloperForced = nullptr;        // static DevForceInterloper: every roll wins, for any hero once none is left to find
+
+    // SkillTreeManager: enemies that come out foil
+    void *foilOnSpawn = nullptr;            // TryApplyFoilMonsterOnSpawn(Monster): one that just spawned may turn foil
+    void *foilOnTransform = nullptr;        // TryApplyFoilMonsterOnTransform(Monster): one that changed form; true if it did
+    const MethodInfo *makeFoil = nullptr;   // ApplyFoilMonster(Monster, bool): not a boss unless told so, nor one already foil
+    int monsterFoil = 0;                    // Monster._isFoil
+
+    Roster heroes;
+    const MethodInfo *heroCharge = nullptr; // Hero.ApplyCharge(): for as long as the hero lives
 };
 
 Game g;
@@ -197,13 +292,21 @@ Currency ResolveCurrency(Resolver &r, Il2CppClass *manager, const char *amount, 
     return c;
 }
 
+Roster ResolveRoster(Resolver &r, Il2CppClass *klass)
+{
+    Roster roster;
+    Il2CppClass *list = r.fieldClass(klass, "All");
+    roster.klass = klass;
+    roster.all = r.field(klass, "All");
+    roster.items = r.offset(list, "_items");
+    roster.size = r.offset(list, "_size");
+    return roster;
+}
+
 Openable ResolveOpenable(Resolver &r, Il2CppClass *klass, const char *popIn)
 {
     Openable o;
-    Il2CppClass *list = r.fieldClass(klass, "All");
-    o.all = r.field(klass, "All");
-    o.items = r.offset(list, "_items");
-    o.size = r.offset(list, "_size");
+    o.roster = ResolveRoster(r, klass);
     o.slide = r.offset(klass, "_thrownSlideRoutine");
     o.popIn = popIn ? r.offset(klass, popIn) : 0;
     o.hit = r.method(klass, "TakeDamage", 1);
@@ -259,10 +362,70 @@ bool Resolve(std::string &error)
 
     Il2CppClass *cursor = r.type(game, "", "CursorDamagePerSecond");
     g.cursorHit = r.code(cursor, "HitArea", 6);
+    g.cursorHeal = r.code(cursor, "HealHeroesInHits", 3);
     g.cursorTick = r.code(cursor, "ApplyTick", 2);
 
-    g.packs = ResolveOpenable(r, r.type(game, "", "BoosterPack"), "_spawnPopInRoutine");
+    Il2CppClass *pack = r.type(game, "", "BoosterPack");
+    g.packs = ResolveOpenable(r, pack, "_spawnPopInRoutine");
     g.boxes = ResolveOpenable(r, r.type(game, "", "BoosterBox"), nullptr);
+
+    Il2CppClass *iceCube = r.type(game, "", "IceCube");
+    g.iceCubes = ResolveRoster(r, iceCube);
+    g.iceEntering = r.offset(iceCube, "_entering");
+    g.iceShatterPending = r.offset(iceCube, "_shatterPending");
+    g.iceOnShatter = r.offset(iceCube, "_onShatter");
+
+    Il2CppClass *frozenPack = r.type(game, "", "FrozenPack");
+    g.frozenPacks = ResolveRoster(r, frozenPack);
+    g.frozenEntered = r.offset(frozenPack, "_enteredPlayfield");
+    g.frozenHealth = r.offset(frozenPack, "_currentHp");
+    g.frozenHit = r.method(frozenPack, "ApplyDamage", 2);
+
+    g.heroCard = r.type(game, "", "HeroDefinition");
+    g.heroCardRarity = r.offset(g.heroCard, "rarity");
+    g.tomeCard = r.type(game, "", "TomeDefinition");
+    g.tomeCardRarity = r.offset(g.tomeCard, "rarity");
+
+    Il2CppClass *pool = r.fieldClass(r.type(game, "", "BoosterPackDefinition"), "cardPool");
+    g.poolItems = r.offset(pool, "_items");
+    g.poolSize = r.offset(pool, "_size");
+    g.poolNew = r.method(pool, ".ctor", 0);
+    g.poolAdd = r.method(pool, "Add", 1);
+    g.poolCard = r.offset(r.type(game, "", "WeightedCard"), "card");
+
+    g.buildPool = r.code(pack, "BuildPoolForWeightedPick", 7);
+    g.pickCard = r.code(pack, "PickWeightedCardWithRareTilt", 3);
+    g.spawnCard = r.code(pack, "SpawnCard", 9);
+    g.open = r.code(pack, "OpenAndDestroy", 0);
+    g.preRoll = r.code(pack, "TryPreRollOpenContents", 0);
+    g.preRollMethod = r.method(pack, "TryPreRollOpenContents", 0);
+    g.packDefinition = r.offset(pack, "def");
+    g.packOpened = r.offset(pack, "opened");
+    g.packDestroyed = r.offset(pack, "_destroyedByMonsters");
+    g.packPreRolled = r.offset(pack, "_preRollAttempted");
+    g.packPreview = r.offset(pack, "_previewCard");
+    g.packLegacy = r.offset(pack, "_isLegacy");
+    g.packGiant = r.offset(pack, "_guaranteedGiant");
+    g.packStars = r.offset(pack, "_jackpotLegacyStars");
+
+    Il2CppClass *foil = r.type(game, "", "FoilManager");
+    g.rollFoil = r.code(foil, "RollIsFoil", 2);
+    g.foilEligible = r.method(foil, "IsFoilEligible", 1);
+    g.foilExists = r.method(foil, "CanRollFoil", 1);
+
+    Il2CppClass *interlopers = r.type(game, "", "InterloperManager");
+    g.interloperConfig = r.method(interlopers, "get_Config", 0);
+    g.interloperForced = r.field(interlopers, "<DevForceInterloper>k__BackingField");
+    g.interloperTier = r.method(r.type(game, "", "InterloperConfig"), "TryGetPackTier", 2);
+
+    Il2CppClass *skillTree = r.type(game, "", "SkillTreeManager");
+    g.foilOnSpawn = r.code(skillTree, "TryApplyFoilMonsterOnSpawn", 1);
+    g.foilOnTransform = r.code(skillTree, "TryApplyFoilMonsterOnTransform", 1);
+    g.makeFoil = r.method(skillTree, "ApplyFoilMonster", 2);
+    g.monsterFoil = r.offset(monster, "_isFoil");
+
+    g.heroes = ResolveRoster(r, hero);
+    g.heroCharge = r.method(hero, "ApplyCharge", 0);
 
     if (!r.missing().empty())
     {
@@ -310,6 +473,17 @@ bool Invoke(const MethodInfo *method, void *self, void **params, std::string &er
     if (result)
         *result = value;
     return true;
+}
+
+/// Calls a game method that answers yes or no. A failure is reported, and counts as no.
+bool Ask(const MethodInfo *method, void *self, void **params)
+{
+    std::string error;
+    Il2CppObject *answer = nullptr;
+    if (Invoke(method, self, params, error, &answer))
+        return answer && *static_cast<bool *>(API::il2cpp_object_unbox(answer));
+    gcm::ReportFrameFailure(error);
+    return false;
 }
 
 // ================================================================================================
@@ -433,34 +607,161 @@ std::string SpawnPackNow(int id)
     return gcm::kOk;
 }
 
-/// Opens every one that has come to rest. Opening one may take others off the list, so it is read
-/// anew at each step, from its end.
-void OpenAll(const Openable &kind)
+/// Hands every object on a roster to body. That may take it or others off the list, so the list is
+/// read anew at each step, from its end. The class is initialised first: the game does that when it
+/// first uses one, and there may have been none of these yet.
+template <class Body>
+void ForEach(const Roster &roster, Body body)
 {
+    API::il2cpp_runtime_class_init(roster.klass);
     void *list = nullptr;
-    API::il2cpp_field_static_get_value(kind.all, &list);
+    API::il2cpp_field_static_get_value(roster.all, &list);
     if (!list)
         return;
-    for (int32_t i = At<int32_t>(list, kind.size) - 1; i >= 0; --i)
+    for (int32_t i = At<int32_t>(list, roster.size) - 1; i >= 0; --i)
     {
-        if (i >= At<int32_t>(list, kind.size))
+        if (i >= At<int32_t>(list, roster.size))
             continue;
-        void *one = reinterpret_cast<void **>(At<char *>(list, kind.items) + sizeof(Il2CppArray))[i];
-        if (!one || At<void *>(one, kind.slide) || (kind.popIn && At<void *>(one, kind.popIn)))
-            continue;
+        if (void *one = reinterpret_cast<void **>(At<char *>(list, roster.items) + sizeof(Il2CppArray))[i])
+            body(one);
+    }
+}
+
+/// Opens every one that has come to rest.
+void OpenAll(const Openable &kind)
+{
+    ForEach(kind.roster, [&](void *one)
+    {
+        if (At<void *>(one, kind.slide) || (kind.popIn && At<void *>(one, kind.popIn)))
+            return;
         float amount = kOpeningHit;
         void *params[] = {&amount};
         std::string error;
         if (!Invoke(kind.hit, one, params, error))
             gcm::ReportFrameFailure(error);
-    }
+    });
 }
+
+/// Breaks the ice around packs and boxes, once it has slid onto the screen: what comes out lies where
+/// the ice was. Ice around a hero or a monster is left alone.
+void BreakPackIce()
+{
+    ForEach(g.iceCubes, [](void *ice)
+    {
+        if (At<void *>(ice, g.iceOnShatter) && !At<bool>(ice, g.iceEntering))
+            At<bool>(ice, g.iceShatterPending) = true;
+    });
+
+    ForEach(g.frozenPacks, [](void *ice)
+    {
+        if (!At<bool>(ice, g.frozenEntered))
+            return;
+        float amount = At<float>(ice, g.frozenHealth);
+        int32_t popup = kPopupHeroDamage;
+        void *params[] = {&amount, &popup};
+        std::string error;
+        if (!Invoke(g.frozenHit, ice, params, error))
+            gcm::ReportFrameFailure(error);
+    });
+}
+
+// ================================================================================================
+// What packs give
+// ================================================================================================
+
+std::atomic<bool> g_contents{false};
+std::atomic<int32_t> g_rarity{kAnyRarity}, g_buff{kNoBuff};
+
+bool Wants(Buff buff)
+{
+    return g_contents && (g_buff == buff || g_buff == kAllBuffs);
+}
+
+/// A card's rarity by the numbers above, or none for a card that is neither a hero nor a tome.
+int32_t RarityOf(void *card)
+{
+    if (!card)
+        return kAnyRarity;
+    Il2CppClass *klass = API::il2cpp_object_get_class(static_cast<Il2CppObject *>(card));
+    if (API::il2cpp_class_is_assignable_from(g.heroCard, klass))
+        return At<int32_t>(card, g.heroCardRarity) + kCommon;
+    if (API::il2cpp_class_is_assignable_from(g.tomeCard, klass))
+        return At<int32_t>(card, g.tomeCardRarity) + kCommon;
+    return kAnyRarity;
+}
+
+/// The cards of a pool that have the rarity asked for. They go into a list of their own, since a pool
+/// can be the pack's. A pool with no such card stays as it is.
+void *Narrow(void *pool)
+{
+    const int32_t rarity = g_rarity;
+    if (!g_contents || !pool || rarity < kCommon || rarity > kLegendary)
+        return pool;
+
+    void **cards = reinterpret_cast<void **>(At<char *>(pool, g.poolItems) + sizeof(Il2CppArray));
+    const int32_t size = At<int32_t>(pool, g.poolSize);
+    std::vector<void *> kept;
+    for (int32_t i = 0; i < size; ++i)
+        if (cards[i] && RarityOf(At<void *>(cards[i], g.poolCard)) == rarity)
+            kept.push_back(cards[i]);
+    if (kept.empty() || static_cast<int32_t>(kept.size()) == size)
+        return pool;
+
+    std::string error;
+    Il2CppObject *narrowed = API::il2cpp_object_new(API::il2cpp_object_get_class(static_cast<Il2CppObject *>(pool)));
+    bool filled = Invoke(g.poolNew, narrowed, nullptr, error);
+    for (size_t i = 0; filled && i < kept.size(); ++i)
+    {
+        void *params[] = {kept[i]};
+        filled = Invoke(g.poolAdd, narrowed, params, error);
+    }
+    if (filled)
+        return narrowed;
+    gcm::ReportFrameFailure(error);
+    return pool;
+}
+
+/// Whether an Interloper is asked for and the game lets this pack hold one: the packs heroes come in.
+bool WantsInterloper(void *pack)
+{
+    if (!g_contents || g_rarity != kInterloper)
+        return false;
+    std::string error;
+    Il2CppObject *config = nullptr;
+    if (!Invoke(g.interloperConfig, nullptr, nullptr, error, &config))
+    {
+        gcm::ReportFrameFailure(error);
+        return false;
+    }
+    void *definition = At<void *>(pack, g.packDefinition);
+    if (!config || !definition)
+        return false;
+    void *tier = nullptr;
+    void *params[] = {definition, &tier};
+    return Ask(g.interloperTier, config, params);
+}
+
+/// Sets a field for as long as this lives.
+template <class T>
+class Lend
+{
+public:
+    Lend(T &field, T value) : field(field), real(field) { field = value; }
+    ~Lend() { field = real; }
+
+    Lend(const Lend &) = delete;
+    Lend &operator=(const Lend &) = delete;
+
+private:
+    T &field;
+    T real;
+};
 
 // ================================================================================================
 // Hooks
 // ================================================================================================
 
-std::atomic<bool> g_tower{false}, g_heroes{false}, g_cursor{false}, g_openPacks{false};
+std::atomic<bool> g_tower{false}, g_heroes{false}, g_cursor{false}, g_openPacks{false}, g_foilEnemies{false};
 std::atomic<float> g_cursorMultiplier{1.0f};
 
 /// Around one TakeDamage call: a shield no hit gets through, and the real one back afterwards. The
@@ -578,6 +879,18 @@ void Detour_CursorHit(void *self, uint64_t pos, float heroDamage, float lethalDa
     g_originalCursorHit(self, pos, heroDamage, lethalDamage, infinite, hits, healing, method);
 }
 
+/// Where the cursor heals heroes instead of damaging monsters, a tick calls this besides HitArea, with
+/// a share of the same damage. The heal stops at a hero's full health.
+typedef bool (*CursorHeal_t)(void *self, int32_t hits, float amount, void *spell, const MethodInfo *method);
+CursorHeal_t g_originalCursorHeal = nullptr;
+
+bool Detour_CursorHeal(void *self, int32_t hits, float amount, void *spell, const MethodInfo *method)
+{
+    if (g_cursor)
+        amount *= g_cursorMultiplier;
+    return g_originalCursorHeal(self, hits, amount, spell, method);
+}
+
 typedef void (*CursorTick_t)(void *self, float damage, float radius, const MethodInfo *method);
 CursorTick_t g_originalCursorTick = nullptr;
 
@@ -586,8 +899,151 @@ void Detour_CursorTick(void *self, float damage, float radius, const MethodInfo 
     g_originalCursorTick(self, damage, radius, method);
     if (!g_openPacks)
         return;
+    BreakPackIce();
     OpenAll(g.boxes);
     OpenAll(g.packs);
+}
+
+typedef void *(*BuildPool_t)(void *definition, void *novelty, void *tomes, void *rarities, void *consumables, void *upgrades,
+                             void *excludedRelics, const MethodInfo *method);
+BuildPool_t g_originalBuildPool = nullptr;
+
+void *Detour_BuildPool(void *definition, void *novelty, void *tomes, void *rarities, void *consumables, void *upgrades,
+                       void *excludedRelics, const MethodInfo *method)
+{
+    return Narrow(g_originalBuildPool(definition, novelty, tomes, rarities, consumables, upgrades, excludedRelics, method));
+}
+
+/// The card shown on a pack is drawn from a pool that did not come from the method above.
+typedef void *(*PickCard_t)(void *pool, float rareTilt, void *definition, const MethodInfo *method);
+PickCard_t g_originalPickCard = nullptr;
+
+void *Detour_PickCard(void *pool, float rareTilt, void *definition, const MethodInfo *method)
+{
+    return g_originalPickCard(Narrow(pool), rareTilt, definition, method);
+}
+
+typedef bool (*RollFoil_t)(void *self, void *definition, void *card, const MethodInfo *method);
+RollFoil_t g_originalRollFoil = nullptr;
+
+/// Without the chance, a foil asks what a guaranteed one does.
+bool Detour_RollFoil(void *self, void *definition, void *card, const MethodInfo *method)
+{
+    if (!Wants(kFoil) || !self || !card)
+        return g_originalRollFoil(self, definition, card, method);
+    void *params[] = {card};
+    return Ask(g.foilEligible, self, params) && Ask(g.foilExists, nullptr, params);
+}
+
+/// position and packPosition are Vector2, as pos above.
+typedef void (*SpawnCard_t)(void *self, void *card, uint64_t position, uint64_t packPosition, bool foil, void *openedFrom,
+                            void *foils, bool sacrifice, bool interloper, bool fromReveal, const MethodInfo *method);
+SpawnCard_t g_originalSpawnCard = nullptr;
+
+/// The pack has a field for giants and one for stars. For charge it has none, so that goes to the heroes
+/// the call added. The game gives an Interloper none of the three.
+void Detour_SpawnCard(void *self, void *card, uint64_t position, uint64_t packPosition, bool foil, void *openedFrom,
+                      void *foils, bool sacrifice, bool interloper, bool fromReveal, const MethodInfo *method)
+{
+    const bool giant = Wants(kGiant), charged = Wants(kCharged), stars = Wants(kLegacyStars);
+    if (!self || interloper || !(giant || charged || stars))
+        return g_originalSpawnCard(self, card, position, packPosition, foil, openedFrom, foils, sacrifice, interloper,
+                                   fromReveal, method);
+
+    std::vector<void *> present;
+    if (charged)
+        ForEach(g.heroes, [&](void *hero) { present.push_back(hero); });
+    {
+        bool &packGiant = At<bool>(self, g.packGiant);
+        int32_t &packStars = At<int32_t>(self, g.packStars);
+        Lend<bool> lentGiant(packGiant, packGiant || giant);
+        Lend<int32_t> lentStars(packStars, stars ? (std::max)(packStars, kMaxLegacyStars) : packStars);
+        g_originalSpawnCard(self, card, position, packPosition, foil, openedFrom, foils, sacrifice, interloper, fromReveal,
+                            method);
+    }
+    if (charged)
+        ForEach(g.heroes, [&](void *hero)
+        {
+            std::string error;
+            if (std::find(present.begin(), present.end(), hero) == present.end() &&
+                !Invoke(g.heroCharge, hero, nullptr, error))
+                gcm::ReportFrameFailure(error);
+        });
+}
+
+Plain_t g_originalPreRoll = nullptr;
+
+/// The game rolls for an Interloper here, though not in a pack that shows a card or grows stronger
+/// unopened, so for the roll the pack is neither.
+void Detour_PreRoll(void *self, const MethodInfo *method)
+{
+    if (!self || !WantsInterloper(self))
+        return g_originalPreRoll(self, method);
+
+    bool forced = true, before = false;
+    API::il2cpp_field_static_get_value(g.interloperForced, &before);
+    API::il2cpp_field_static_set_value(g.interloperForced, &forced);
+
+    void **preview = &At<void *>(self, g.packPreview);
+    void *shown = *preview;
+    *preview = nullptr;
+    {
+        Lend<bool> notLegacy(At<bool>(self, g.packLegacy), false);
+        g_originalPreRoll(self, method);
+    }
+    API::il2cpp_gc_wbarrier_set_field(static_cast<Il2CppObject *>(self), preview, shown);
+
+    API::il2cpp_field_static_set_value(g.interloperForced, &before);
+}
+
+Plain_t g_originalOpen = nullptr;
+
+/// A pack opened in one blow, as Auto Open Packs does, never had the first hit that settles its
+/// contents, and opens to regular cards.
+void Detour_Open(void *self, const MethodInfo *method)
+{
+    if (self && !At<bool>(self, g.packOpened) && !At<bool>(self, g.packDestroyed) && !At<bool>(self, g.packPreRolled) &&
+        WantsInterloper(self))
+    {
+        std::string error;
+        if (!Invoke(g.preRollMethod, self, nullptr, error))
+            gcm::ReportFrameFailure(error);
+    }
+    g_originalOpen(self, method);
+}
+
+/// Turns an enemy foil the way a won roll does, and says whether it is one now. Bosses stay as they are:
+/// the game has foil ones only when a beaten chapter is replayed.
+bool MakeFoil(void *skillTree, void *monster)
+{
+    bool bosses = false;
+    void *params[] = {monster, &bosses};
+    std::string error;
+    if (!Invoke(g.makeFoil, skillTree, params, error))
+        gcm::ReportFrameFailure(error);
+    return At<bool>(monster, g.monsterFoil);
+}
+
+typedef void (*FoilOnSpawn_t)(void *self, void *monster, const MethodInfo *method);
+FoilOnSpawn_t g_originalFoilOnSpawn = nullptr;
+
+/// The game's own roll goes first, so the counts it keeps for its next foil stay right.
+void Detour_FoilOnSpawn(void *self, void *monster, const MethodInfo *method)
+{
+    g_originalFoilOnSpawn(self, monster, method);
+    if (g_foilEnemies && self && monster)
+        MakeFoil(self, monster);
+}
+
+typedef bool (*FoilOnTransform_t)(void *self, void *monster, const MethodInfo *method);
+FoilOnTransform_t g_originalFoilOnTransform = nullptr;
+
+/// An enemy that was foil before it changed form stays foil by itself, and the answer to that is no.
+bool Detour_FoilOnTransform(void *self, void *monster, const MethodInfo *method)
+{
+    if (!self || !monster || At<bool>(monster, g.monsterFoil))
+        return g_originalFoilOnTransform(self, monster, method);
+    return g_originalFoilOnTransform(self, monster, method) || (g_foilEnemies && MakeFoil(self, monster));
 }
 
 /// The automatic spending before a battle buys until the coins run out, so while they are held it
@@ -667,10 +1123,20 @@ bool EnsureReady(std::string &error)
         !Hook(g.tentacleConvert, &Detour_TentacleConvert, &g_originalTentacleConvert, "BossTentacleHold.BeginConvert", error) ||
         !Hook(g.blackHoleDevour, &Detour_BlackHoleDevour, &g_originalBlackHoleDevour, "Monster.DevourBlackHoleSlotAt", error) ||
         !Hook(g.cursorHit, &Detour_CursorHit, &g_originalCursorHit, "CursorDamagePerSecond.HitArea", error) ||
+        !Hook(g.cursorHeal, &Detour_CursorHeal, &g_originalCursorHeal, "CursorDamagePerSecond.HealHeroesInHits", error) ||
         !Hook(g.cursorTick, &Detour_CursorTick, &g_originalCursorTick, "CursorDamagePerSecond.ApplyTick", error) ||
         !Hook(g.affordableAutoBuy, &Detour_AffordableAutoBuy, &g_originalAffordableAutoBuy, "PackShopUI.HasAffordableAutoBuy", error) ||
         !Hook(g.affordableRoguelike, &Detour_AffordableRoguelike, &g_originalAffordableRoguelike,
               "PackShopUI.HasAffordableRoguelikeOffer", error) ||
+        !Hook(g.buildPool, &Detour_BuildPool, &g_originalBuildPool, "BoosterPack.BuildPoolForWeightedPick", error) ||
+        !Hook(g.pickCard, &Detour_PickCard, &g_originalPickCard, "BoosterPack.PickWeightedCardWithRareTilt", error) ||
+        !Hook(g.rollFoil, &Detour_RollFoil, &g_originalRollFoil, "FoilManager.RollIsFoil", error) ||
+        !Hook(g.spawnCard, &Detour_SpawnCard, &g_originalSpawnCard, "BoosterPack.SpawnCard", error) ||
+        !Hook(g.preRoll, &Detour_PreRoll, &g_originalPreRoll, "BoosterPack.TryPreRollOpenContents", error) ||
+        !Hook(g.open, &Detour_Open, &g_originalOpen, "BoosterPack.OpenAndDestroy", error) ||
+        !Hook(g.foilOnSpawn, &Detour_FoilOnSpawn, &g_originalFoilOnSpawn, "SkillTreeManager.TryApplyFoilMonsterOnSpawn", error) ||
+        !Hook(g.foilOnTransform, &Detour_FoilOnTransform, &g_originalFoilOnTransform,
+              "SkillTreeManager.TryApplyFoilMonsterOnTransform", error) ||
         !Hook(g.update, &Detour_Update, &g_originalUpdate, "GameManager.Update", error))
         return false;
 
@@ -720,12 +1186,12 @@ extern "C" __declspec(dllexport) DWORD WINAPI InvincibleHeroes(LPVOID call)
     return Answer(call, [](const CheatArgs &a) { return SetFlag(g_heroes, a.enable != 0, "Invincible Heroes"); });
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI CursorDamage(LPVOID call)
+extern "C" __declspec(dllexport) DWORD WINAPI CursorMultiplier(LPVOID call)
 {
     return Answer(call, [](const CheatArgs &a)
                   {
                       g_cursorMultiplier = a.multiplier;
-                      return SetFlag(g_cursor, a.enable != 0, "Cursor Damage Multiplier"); });
+                      return SetFlag(g_cursor, a.enable != 0, "Cursor Damage/Healing Multiplier"); });
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI SetCoins(LPVOID call)
@@ -774,6 +1240,20 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpawnPack(LPVOID call)
 extern "C" __declspec(dllexport) DWORD WINAPI AutoOpenPacks(LPVOID call)
 {
     return Answer(call, [](const CheatArgs &a) { return SetFlag(g_openPacks, a.enable != 0, "Auto Open Packs"); });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI SetPackContents(LPVOID call)
+{
+    return Answer(call, [](const CheatArgs &a)
+                  {
+                      g_rarity = a.value;
+                      g_buff = a.buff;
+                      return SetFlag(g_contents, a.enable != 0, "Set Pack Contents"); });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI FoilEnemies(LPVOID call)
+{
+    return Answer(call, [](const CheatArgs &a) { return SetFlag(g_foilEnemies, a.enable != 0, "Enemies Always Foil"); });
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI GetPackList(LPVOID call)
