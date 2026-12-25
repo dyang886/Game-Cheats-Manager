@@ -8,8 +8,9 @@
 # find lists the places this game's saves are likely to be, most specific first, each with its file
 # count, size and newest change: where its engine keeps them (Unity's LocalLow folder and registry key,
 # an Unreal project's Saved folder), Steam's per-game userdata folder, and folders under the usual
-# roots (Documents, My Games, Saved Games, AppData) named like the game, its exe or its company. The
-# names come from the install directory; add others with -Name, such as one an online source gives.
+# roots (Documents, My Games, Saved Games, AppData, the user's own folder) named like the game, its exe
+# or its company. The names come from the install directory; add others with -Name, such as one an
+# online source gives.
 # It only lists candidates: open them to confirm which one changes when the game saves.
 #
 # backup copies a save folder, a file or a registry key (exported) to
@@ -140,6 +141,14 @@ function Find-Saves([string]$gameDir) {
             if ($keys | Where-Object { $n -eq $_ -or ($n.Contains($_)) -or ($n.Length -ge 6 -and $_.Contains($n)) }) {
                 Add-Candidate "named like the game" $dir.FullName
             }
+        }
+    }
+
+    # Directly in the user's own folder, one level only: some older games make a folder there.
+    foreach ($dir in Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -ErrorAction SilentlyContinue) {
+        $n = Get-Normalized $dir.Name
+        if ($n.Length -ge 4 -and ($keys | Where-Object { $n.Contains($_) -or ($n.Length -ge 6 -and $_.Contains($n)) })) {
+            Add-Candidate "named like the game" $dir.FullName
         }
     }
 

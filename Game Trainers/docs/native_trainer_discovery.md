@@ -1,15 +1,15 @@
 ## Native trainer discovery
 
-How to build a `RUNTIME none` trainer: a native game with no managed metadata. It picks up where [create_trainer.md](create_trainer.md) leaves off once Step 2 has found `none` and the user has agreed to the plan in Step 3. The trainer folder, the manifest, translations and the build are still covered by that document.
+How to build a trainer for a native game, one with no managed metadata: `RUNTIME none`, or `native` when its cheats need a C++ payload. It picks up where [create_trainer.md](create_trainer.md) leaves off once Step 2 has found a native game and the user has agreed to the plan in Step 3. The trainer folder, the manifest, translations and the build are still covered by that document.
 
 A native game comes in one of two cases. Settle which one first, because they differ by days of work:
 
-1. **The game carries readable code.** Its logic is written in a script language that it runs through an interpreter built into the exe. The scripts can be read, and code of your own can run inside the game through that interpreter, calling the game's own functions. **Lua** is the one met so far: see [Lua](#lua).
+1. **The game carries readable code.** Its logic is written in a script language that it runs through an interpreter built into the exe. The scripts can be read, and code of your own can run inside the game through that interpreter, calling the game's own functions. Two have been met so far: see [Lua](#lua) and [UnigineScript](#uniginescript).
 2. **It is truly native.** Then every cheat is found live with Cheat Engine, value by value and instruction by instruction: see [The Cheat Engine loop](#truly-native-the-cheat-engine-loop). This is the slow case, and it needs the user at the game throughout.
 
-Both end in a `TrainerBase` trainer: see [Writing the trainer](#writing-the-trainer).
+Most end in a `TrainerBase` trainer: see [Writing the trainer](#writing-the-trainer). One whose cheats follow the game's own data structures ends in a `NativeBase` trainer with a payload: see create_trainer.md, Step 2, "`none` or `native`?".
 
-> **Testing.** What is tested is each cheat's logic, in the running game; the trainer's window is tested on its own and is not part of it. In both cases every cheat is proven live before it goes into `trainer.h`, and that proof is its test: the cheats are **not** tested again once the trainer is built. The test step in create_trainer.md, Step 8, is for the runtimes whose cheats are written from the files, without the game. You may launch the game whenever the work needs it, within what the user agreed to.
+> **Testing.** What is tested is each cheat's logic, in the running game; the trainer's window is tested on its own and is not part of it. In both cases every cheat is proven live before it goes into `trainer.h`, and that proof is its test: the cheats are **not** tested again once the trainer is built. The test step in create_trainer.md, Step 8, is for the runtimes whose cheats are written from the files, without the game, and for a `native` payload, whose code first runs in the game once it is built. You may launch the game whenever the work needs it, within what the user agreed to.
 
 ---
 
@@ -19,11 +19,11 @@ Both end in a `TrainerBase` trainer: see [Writing the trainer](#writing-the-trai
 python -I scripts/trainer_making/native/recon.py "<game dir>/<Game>.exe" [--grep health,ammo]
 ```
 
-Among its findings, recon looks for a script runtime: the runtime's version string in the exe or in a DLL beside it (`lua51.dll`), and the game's script files, classified by their first bytes as source, bytecode or unreadable (encrypted or packed). It then prints either `script runtime: Lua ...` with what it found, ending in `-> the game may be written in Lua`, or `script runtime: none found`.
+Among its findings, recon looks for a script runtime: the runtime's version string in the exe or in a DLL beside it (`lua51.dll`, `Unigine_x86.dll`), and the game's script files, classified by their first bytes as source, bytecode, an archive or unreadable (encrypted or packed). It then prints either `script runtime: Lua ...` with what it found, ending in `-> the game may be written in Lua`, or `script runtime: none found`.
 
 A runtime in the binary does not mean the game is written in it: some games only use Lua for configuration or menus. Read a few of the scripts first (see below). If the things the cheats are about live in them, such as health, score, inventory or level state, it is the script case. A game can also be both: most cheats through its scripts, and one through Cheat Engine.
 
-**A runtime not covered here** (Python, an embedded JavaScript engine, Squirrel, AngelScript and others) gets its own section after [Lua](#lua), written the first time a game brings it, in the same shape: how to read the code, how to run code inside the game, and how a trainer carries it. It is added to `SCRIPT_RUNTIMES` in `recon.py`, and its tools go under `scripts/trainer_making/<runtime>/`. Who writes it depends on the role (see create_trainer.md, [Maintainer or cloner](create_trainer.md#maintainer-or-cloner)).
+**A runtime not covered here** (Python, an embedded JavaScript engine, Squirrel, AngelScript and others) gets its own section after [UnigineScript](#uniginescript), written the first time a game brings it, in the same shape: how to read the code, how to run code inside the game, and how a trainer carries it. It is added to `SCRIPT_RUNTIMES` in `recon.py`, and its tools go under `scripts/trainer_making/<runtime>/`. Who writes it depends on the role (see create_trainer.md, [Maintainer or cloner](create_trainer.md#maintainer-or-cloner)).
 
 ---
 
@@ -42,6 +42,7 @@ The scripts are in `scripts/trainer_making/`, and the tools they drive in `tools
 | `lua/` | `luadis.py` | Listings of compiled Lua 5.1 scripts |
 | | `lua_api.py` | The C functions a game registers into Lua, from their `luaL_Reg` tables |
 | | `lua_run.py`, `runner_x86.aa` | Run Lua inside the game, through a runner cave |
+| `unigine/` | `ung.py` | List and extract a Unigine 1 game's `.ung` archives, its scripts among them |
 | `screen/` | `capture_window.ps1` | A picture of one window, even when it is behind others; never the rest of the screen |
 | | `window.ps1` | List windows; bring one to the front; `wake` a game that stops in the background; close one |
 | | `input.ps1` | Clicks, drags, keys and text to one window |
@@ -52,7 +53,7 @@ The screen tools share one coordinate system: the window's client area, in the p
 
 ### Setup
 
-Both cases need Cheat Engine. Use your own **Cheat Engine 7.7**. The simplest way to get it is in Game Cheats Manager: search for Cheat Engine and download it. An install from [cheatengine.org](https://www.cheatengine.org/downloads.php) works too.
+Both cases need Cheat Engine, except a UnigineScript game, which may do without it. Use your own **Cheat Engine 7.7**. The simplest way to get it is in Game Cheats Manager: search for Cheat Engine and download it. An install from [cheatengine.org](https://www.cheatengine.org/downloads.php) works too.
 
 ```powershell
 .\scripts\setup_tools.ps1 -Only native                 # tools/native: dotnet (10.x), CheatEngine.Mcp; hooks the plugin into your Cheat Engine
@@ -172,6 +173,44 @@ Check the signatures with `verify_aobs.py`.
 
 ---
 
+### UnigineScript
+
+A game on the Unigine 1 engine keeps its rules in UnigineScript, a C++-like language that an interpreter in `Unigine_x86.dll` runs. The scripts ship as **source**, comments included, and the interpreter keeps every name at run time. So the cheats are variables you can read about, and then look up by name in the running game.
+
+[Oil Rush](../trainers/Oil%20Rush%20Trainer/Native.cpp) is the first trainer built this way, so it is the example for now. The first half of its `Native.cpp` is the interpreter's data structures and the lookup by name.
+
+**1. Extract the scripts.**
+
+```
+python -I scripts/trainer_making/unigine/ung.py list "<game dir>/data/<name>.ung"
+python -I scripts/trainer_making/unigine/ung.py extract "<game dir>/data/<name>.ung" "<game dir>/gcm_dump/scripts" "\.(h|cpp)$"
+```
+
+Do this for every archive. The engine's own scripts (`core`) are worth having too: they hold the container classes the game uses.
+
+**2. Read how the game keeps the value.** Grep for the word on screen, and follow it to the variable and to everything that writes it. Look for what is derived from it: a limit it is clamped to, a statistic that counts its changes, a save function. Oil written over the storage limit is counted as lost on every tick, and that alone ruined a mission's statistics.
+
+**3. Find the engine's functions.** `Unigine_x86.dll` is not packed, and its error messages name the function they are in (`Interpreter::...`, `NameSpace::...`). From those strings, find:
+- `EngineInterpreter::runFunction(name)`: the engine calls it for the script's `update`, `flush` and the rest;
+- `NameSpace::isVariable`, `getVariableID`, `isArray`, `getArrayID`: these take a full name, such as `Game::PlayerOptions::oil`. **Ask `is...` first.** The `get...` functions raise a script error when the name does not exist.
+- `Console::run`: it queues a console command.
+
+**4. Look at the variables live**, from outside, before you write the payload. A short Python script with `ReadProcessMemory` is enough: it follows the structures in Oil Rush's `Native.cpp`, prints a variable by name, and watches it change. On the maintainer's machine, `docs/game_specifics/oil_rush_internals.md` has one, with scripts to queue a console command and to keep the game running in the background. The offsets belong to that engine build; in another Unigine 1 game, check them, don't assume them.
+
+**5. The trainer is `RUNTIME native`.** Hook `runFunction`. Around the calls that matter, put the cheat's value in before the script runs, and take it out again after:
+- **Look every variable up by name, on every call.** Scripts rebuild their arrays, and loading a map replaces everything, so a pointer kept over a call may be stale.
+- **Take out what the game keeps books on**, such as a limit or a storage size. The game writes all its script variables into a save, so a value left in place ends up there. Nothing left in place also means that switching the cheat off needs no clean-up.
+- **Change only the entry of the player at this computer.** Most arrays have one per player.
+- **Never hook the interpreter's own instructions** and pick your target by its value. Every number in every script passes through them, so sooner or later another variable has the same value and gets overwritten. The first Oil Rush trainer did that, and it caused script errors.
+- **Stay out of multiplayer.** Every player's computer runs the same simulation, and one that differs falls out of step.
+
+**6. Test it.** Such a game may read the mouse and keyboard through DirectInput and the real cursor, and then posted clicks do nothing in it. The console does most of what you need instead: `state_restore <save>` loads a save, `state_save <file>` writes one to a place of your own, `world_load` changes the map, `show_fps 1` shows the frame rate, and `quit` ends the game.
+- **Read the log after every test.** The game writes `log.html` in its profile folder. A script error there ("bad operands", "update function return 0") ends the level for the player, even when nothing looks wrong at first.
+- **It stops running frames when it is not in front**, and `window.ps1 wake` alone may not start it again. The engine has a flag for this, `engine.app.setUpdate`; set it from outside for the session.
+- **Compare a save made with the cheats on** with the game's own values.
+
+---
+
 ### Truly native: the Cheat Engine loop
 
 A native cheat ends as one of three things in `trainer.h`:
@@ -181,7 +220,7 @@ A native cheat ends as one of three things in `trainer.h`:
 
 Getting there needs a way to make the game change state and to see it change. The tools cover the seeing. The changing is the user, who is in the loop for anything that needs gameplay; the screen tools let you do the simple parts yourself, like menus, a key press or standing still.
 
-Every `RUNTIME none` trainer in `trainers/` is an example of where this loop ends up. [Ratchet & Clank_Rift Apart Trainer](../trainers/Ratchet%20&%20Clank_Rift%20Apart%20Trainer/) was the first built with it, and is the one to read for the loop itself: every hook in its `trainer.h` says where the value lives and why that site was chosen.
+Most `RUNTIME none` trainers in `trainers/` are examples of where this loop ends up. [Ratchet & Clank_Rift Apart Trainer](../trainers/Ratchet%20&%20Clank_Rift%20Apart%20Trainer/) was the first built with it, and is the one to read for the loop itself: every hook in its `trainer.h` says where the value lives and why that site was chosen.
 
 **1. Static recon.** `recon.py <exe>` — or the DLL, when the game's code lives in one. A packed `.text` means signatures cannot be checked on disk and the live dump is the only source; dump the module once attached, so `verify_aobs.py` has something to check them against (see [Writing the trainer](#writing-the-trainer)). The RTTI map (written to `<game dir>/gcm_dump/recon.json`) is what makes the rest fast: class names for every vtable pointer, and every instance of a class findable by scanning for its vtable. The game version usually sits in the window title (`window.ps1 list`); the Steam build id is not it.
 

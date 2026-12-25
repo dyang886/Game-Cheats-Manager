@@ -45,7 +45,8 @@
 #            build (see the POST_BUILD steps)
 #   il2cpp   IL2CPP.cpp -> IL2CPP.dll against MinHook; adds il2cpp.cpp under IL2CPP_API
 #   ue       UE.cpp plus the game's Dumper-7 SDK -> UE.dll against MinHook
-#            (both include common/include/NativePayload.h)
+#   native   Native.cpp -> Native.dll against MinHook, for a game that is neither of those two
+#            (all three include common/include/NativePayload.h)
 #   cdp      no payload - drives the game over the DevTools protocol; links winhttp, ole32, comdlg32
 #
 # The name is derived, not declared: the folder name is already the product name, the executable
@@ -115,9 +116,9 @@ function(add_trainer)
     if(NOT ARG_ARCH MATCHES "^(x64|x86)$")
         message(FATAL_ERROR "add_trainer(): unsupported ARCH '${ARG_ARCH}' (expected: x64, x86)")
     endif()
-    if(NOT ARG_RUNTIME MATCHES "^(none|mono|il2cpp|ue|cdp)$")
+    if(NOT ARG_RUNTIME MATCHES "^(none|mono|il2cpp|ue|native|cdp)$")
         message(FATAL_ERROR
-            "add_trainer(): unsupported RUNTIME '${ARG_RUNTIME}' (expected: none, mono, il2cpp, ue, cdp)")
+            "add_trainer(): unsupported RUNTIME '${ARG_RUNTIME}' (expected: none, mono, il2cpp, ue, native, cdp)")
     endif()
 
     # An option that means nothing for this runtime is an error, not a silent no-op.
@@ -229,17 +230,20 @@ function(add_trainer)
             "MONOBRIDGE_DLL RCDATA \"${CMAKE_SOURCE_DIR}/common/libs/${ARG_ARCH}/MonoBridge.dll\"\n"
             "MONO_DLL RCDATA \"${MONO_DLL}\"\n")
 
-    elseif(ARG_RUNTIME MATCHES "^(il2cpp|ue)$")
-        # Both build one native DLL against MinHook; only the sources and the name differ.
+    elseif(ARG_RUNTIME MATCHES "^(il2cpp|ue|native)$")
+        # All three build one native DLL against MinHook; only the sources and the name differ.
         if(ARG_RUNTIME STREQUAL "il2cpp")
             set(PAYLOAD_NAME "IL2CPP")
             set(PAYLOAD_SOURCES "${TRAINER_DIR}/IL2CPP.cpp")
             if(ARG_IL2CPP_API)
                 list(APPEND PAYLOAD_SOURCES "${CMAKE_SOURCE_DIR}/common/include/il2cpp/il2cpp.cpp")
             endif()
-        else()
+        elseif(ARG_RUNTIME STREQUAL "ue")
             set(PAYLOAD_NAME "UE")
             set(PAYLOAD_SOURCES "${TRAINER_DIR}/UE.cpp" ${ARG_SDK_SOURCES})
+        else()
+            set(PAYLOAD_NAME "Native")
+            set(PAYLOAD_SOURCES "${TRAINER_DIR}/Native.cpp")
         endif()
 
         if(NOT EXISTS "${TRAINER_DIR}/${PAYLOAD_NAME}.cpp")
@@ -296,7 +300,8 @@ function(add_trainer)
 
         list(APPEND TRAINER_DEPS ${PAYLOAD_TARGET})
         list(APPEND RC_DEPENDS "${PAYLOAD_DLL}")
-        string(APPEND RC_EXTRA "${PAYLOAD_NAME}_DLL RCDATA \"${PAYLOAD_DLL}\"\n")
+        string(TOUPPER "${PAYLOAD_NAME}_DLL" PAYLOAD_RESOURCE)
+        string(APPEND RC_EXTRA "${PAYLOAD_RESOURCE} RCDATA \"${PAYLOAD_DLL}\"\n")
 
     elseif(ARG_RUNTIME STREQUAL "cdp")
         # No payload - the trainer drives the game over a WebSocket. winhttp opens it, comdlg32 is

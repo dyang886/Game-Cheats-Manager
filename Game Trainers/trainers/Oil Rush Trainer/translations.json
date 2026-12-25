@@ -9,7 +9,12 @@
         "Apply": "Apply",
         "Oil Rush Trainer": "Oil Rush Trainer",
         "Set Oil": "Set Oil",
-        "Set Ability Points": "Set Ability Points"
+        "Set Ability Points": "Set Ability Points",
+        "Set Unit Limit": "Set Unit Limit",
+        "The game is not responding. Switch back to the game and try again.": "The game is not responding. Switch back to the game and try again.",
+        "This version of the game is not supported.": "This version of the game is not supported.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "This only works in single-player games.": "This only works in single-player games."
     },
     "zh_CN": {
         "简体中文": "简体中文",
@@ -21,6 +26,11 @@
         "Apply": "应用",
         "Oil Rush Trainer": "《突袭油田》修改器",
         "Set Oil": "设置石油",
-        "Set Ability Points": "设置能力点"
+        "Set Ability Points": "设置能力点",
+        "Set Unit Limit": "设置单位上限",
+        "The game is not responding. Switch back to the game and try again.": "游戏没有响应。请切回游戏后重试。",
+        "This version of the game is not supported.": "不支持此版本的游戏。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "This only works in single-player games.": "仅可在单人游戏中使用。"
     }
 }

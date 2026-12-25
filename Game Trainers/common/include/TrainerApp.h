@@ -131,9 +131,9 @@
 // itself could not be made. Where the game side answers from differs by runtime:
 //
 //   mono     invokeCheat() calls a static method of GCMInjection in Mono.cs, which returns its
-//   il2cpp   answer - "OK", "OK:<data>" or the reason - as does an export of IL2CPP.cpp or UE.cpp.
-//   ue       Both answer through the call itself; see PayloadChannel.h. A cheat that throws is a
-//            refusal with the exception's type and message.
+//   il2cpp   answer - "OK", "OK:<data>" or the reason - as does an export of IL2CPP.cpp, UE.cpp or
+//   ue       Native.cpp. Both answer through the call itself; see PayloadChannel.h. A cheat that
+//   native   throws is a refusal with the exception's type and message.
 //
 //   cdp      executeCheat() runs the cheat's script, which returns 'fail: <reason>' to refuse. A
 //            throw is a refusal with the error's message. What the script leaves running in the

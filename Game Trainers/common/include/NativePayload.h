@@ -1,5 +1,5 @@
 // NativePayload.h
-// The part of an IL2CPP or UE payload that is the same in every game: its IL2CPP.cpp or UE.cpp
+// The part of a C++ payload that is the same in every game: its IL2CPP.cpp, UE.cpp or Native.cpp
 // includes this, and holds only the cheats. What travels where is PayloadChannel.h.
 //
 //   gcm::Serve<Args>(call, body)   the shape of every export: body gets the arguments, and what it

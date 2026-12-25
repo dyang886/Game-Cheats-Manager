@@ -585,7 +585,7 @@ protected:
     // ------------------------------------------------------------------------------------------------
     // Payloads
     // ------------------------------------------------------------------------------------------------
-    // The mono, il2cpp and ue runtimes run code inside the game. The trainer carries a DLL as an
+    // The mono, il2cpp, ue and native runtimes run code inside the game. The trainer carries a DLL as an
     // RCDATA resource, writes it to a folder of its own under %TEMP%, has the game load it, and calls
     // its exports, each on a thread it starts in the game:
     //
@@ -598,7 +598,7 @@ protected:
     // after that - its log, and the failure of something it had already answered OK - arrives
     // through takePayloadEvents().
     //
-    // An IL2CPP or UE payload includes NativePayload.h, which answers the calls and runs cheats on the
+    // A C++ payload includes NativePayload.h, which answers the calls and runs cheats on the
     // game's main thread; a Mono payload is reached through MonoBridge (MonoBase.h).
 
     /// A payload as the trainer holds it.
@@ -700,7 +700,12 @@ protected:
     /// game's base. 0, with the reason on stderr, when there is no such export.
     uintptr_t payloadExport(const Payload &payload, const char *name)
     {
-        const FARPROC local = payload.image ? GetProcAddress(payload.image, name) : nullptr;
+        FARPROC local = payload.image ? GetProcAddress(payload.image, name) : nullptr;
+#ifndef _WIN64
+        // A 32-bit build decorates a WINAPI export with the size of its arguments: here one pointer.
+        if (payload.image && !local)
+            local = GetProcAddress(payload.image, ("_" + std::string(name) + "@4").c_str());
+#endif
         if (!local || !payload.base)
         {
             std::cerr << "[!] The payload has no export '" << name << "'.\n";

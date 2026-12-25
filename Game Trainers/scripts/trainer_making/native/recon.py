@@ -46,6 +46,14 @@ SCRIPT_RUNTIMES = [
         "scripts": (".lua", ".luac"),
         "magic": [(b"\x1bLJ", "LuaJIT bytecode"), (b"\x1bLua", "Lua bytecode")],
     },
+    {
+        # A Unigine game's scripts are source files inside its .ung archives.
+        "name": "UnigineScript",
+        "binary": re.compile(rb"Unigine engine https?://unigine\.com"),
+        "dlls": re.compile(r"^unigine_x(86|64)d?\.dll$", re.I),
+        "scripts": (".ung",),
+        "magic": [(b"ar03", "Unigine archives (read with ung.py)")],
+    },
 ]
 SCRIPT_SCAN_LIMIT = 50_000   # files looked at under the install directory
 

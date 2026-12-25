@@ -67,7 +67,7 @@ Put your suggestions in the plan in [Step 3](#step-3--show-the-user-the-plan-and
 
 ### Step 2 — Diagnose the game
 
-With the path in hand, inspect the install directory. You are answering two questions: **x64 or x86**, and **which of the five runtimes** this game is. For a native game you are also answering which kind of native it is.
+With the path in hand, inspect the install directory. You are answering two questions: **x64 or x86**, and **which runtime** this game is. For a native game you are also answering which kind of native it is.
 
 **Keep it a quick look.** The plan in Step 3 needs the architecture, the runtime and the saves, and nothing deeper. Do not work out how the cheats will be made yet: the game's code is dumped and read after the user has agreed.
 
@@ -81,28 +81,35 @@ Runtime is decided by what is on disk:
 | `GameAssembly.dll` + `<Game>_Data/il2cpp_data/Metadata/global-metadata.dat` | `il2cpp` | `Il2CppBase` |
 | `Engine/`, `<Game>/Binaries/Win64/`, `.pak` files | `ue` | `UEBase` |
 | Electron / NW.js / Chromium layout, `resources/app.asar` | `cdp` | `CDPBase` |
-| A native executable with none of the above | `none` | `TrainerBase` |
+| A native executable with none of the above | `none`, or `native` when its cheats need a payload | `TrainerBase`, or `NativeBase` |
 
 For `mono`, the same listing answers one more question: **which .NET level the game was built at.** Look in `<Game>_Data/Managed/` for `netstandard.dll`. With it, the game is at Unity's .NET Standard level; with only `mscorlib.dll`, it is at the .NET Framework level. This decides the payload's target framework — see [The payload](#the-payload) — and getting it wrong produces a payload that builds cleanly and fails on every cheat in-game.
 
-For `none`, run recon on the executable as well. It only reads the game's files. `--out` keeps its report in this repo's `build/` for now, rather than in the game's folder:
+For a native game, run recon on the executable as well. It only reads the game's files. `--out` keeps its report in this repo's `build/` for now, rather than in the game's folder:
 
 ```
 python -I scripts/trainer_making/native/recon.py "<game dir>/<Game>.exe" --out build/recon
 ```
 
-Besides packers and the class map, it says whether the game carries its logic in a script language: Lua so far. That decides the case in [native_trainer_discovery.md](native_trainer_discovery.md), and the size of the job:
+Besides packers and the class map, it says whether the game carries its logic in a script language: Lua and UnigineScript so far. That decides the case in [native_trainer_discovery.md](native_trainer_discovery.md), and the size of the job:
 - A game written in Lua is read, and cheated, through its own scripts.
+- A game written in UnigineScript is read through its scripts, and cheated by a payload that changes their variables.
 - A truly native game goes through the Cheat Engine loop, which takes the longest and needs the user at the game throughout.
 
-> ### ⚠ A `none` trainer is found live, never invented
+**`none` or `native`?** Both are for native games, and how the cheats are found is the same. They differ in how the trainer reaches the game:
+- **`none`** changes instructions and values from outside, with patches, code caves and pointer chains. This is the usual one.
+- **`native`** carries a C++ payload, `Native.cpp`. Use it when a cheat has to follow the game's own data structures: look a variable up by name, walk a map, or put a value in before a function runs and take it out again afterwards. That is short in C++, and long and fragile in a hand-written cave.
+
+You often only know which one after reading the game's code. The plan can say "native game" and leave it there.
+
+> ### ⚠ A native game's cheats are found live, never invented
 >
-> A `none` trainer has no managed metadata and no injected payload. It reaches the game through AOB-located code caves and byte patches, through pointer chains from static roots, or through a hook that runs the game's own scripts. None of that can be derived from the files on disk alone. It comes from a live session: the game running, Cheat Engine attached, and each cheat tried in the game.
+> A native game has no managed metadata. A `none` trainer reaches the game through AOB-located code caves and byte patches, through pointer chains from static roots, or through a hook that runs the game's own scripts. None of that can be derived from the files on disk alone. It comes from a live session: the game running, Cheat Engine attached, and each cheat tried in the game.
 >
-> **Follow [native_trainer_discovery.md](native_trainer_discovery.md) for this runtime.**
+> **Follow [native_trainer_discovery.md](native_trainer_discovery.md) for `none` and `native`.**
 > - Do not invent offsets.
 > - Do not copy a pointer chain or signature from another game or another build.
-> - Do not ship a cheat that was not proven in the running game before it went into `trainer.h`.
+> - Do not ship a cheat that was not proven in the running game: for `none` before it goes into `trainer.h`, for `native` in Step 8.
 >
 > A cheat that cannot be found that way is reported to the user as not done, with what was tried.
 
@@ -117,7 +124,7 @@ For the plan, you only need to know which tool the runtime takes. Installing and
 | `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game | a C++ SDK of the game's reflected classes |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
 | `cdp`, a Flash game played through Ruffle | `tools/FFDec/ffdec.jar` (`ffdec`), on the user's own Java; `scripts/trainer_making/flash/avm1.py` | the SWF's ActionScript; its action blocks, disassembled and assembled |
-| `none` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/trainer_making/native/`, and in `scripts/trainer_making/lua/` for a game written in Lua | RTTI class map, then live scans, watches and verified patches; or the game's scripts, and Lua run inside it |
+| `none`, `native` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/trainer_making/native/`, and in `lua/` or `unigine/` beside it for a game written in one of those | RTTI class map, then live scans, watches and verified patches; or the game's scripts, and Lua run inside it |
 
 Put the tool's output in a folder **inside the game's install directory**, not in this repo — dumps are large, game-specific and disposable.
 
@@ -235,6 +242,7 @@ Notices that other games need:
   > **On your PC:** this needs Cheat Engine 7.7, your own or downloaded through Game Cheats Manager. I'll add one file to its `autorun` folder, which does nothing unless I start Cheat Engine.
   >
   > **Testing:** I'll attach Cheat Engine to the running game and try each cheat there. A mistake can crash the game.
+- **A native game written in UnigineScript:** that Cheat Engine may be needed, with the same two notices if so.
 - **A truly native game:** the same two, and:
   > **From you:** this is the slowest kind of trainer. I'll need you at the game for the whole session, doing small things I ask for, like "take one hit". Some cheats may turn out not to be findable; I'll tell you which.
 
@@ -263,7 +271,7 @@ trainers/<Game> Trainer/
     trainer.h           class Trainer : public <Runtime>Base - the cheat logic
     translations.json   en_US and zh_CN, one entry per user-visible string
     logo.jpg            cover art, this exact filename
-    Mono.cs             payload, for RUNTIME mono (or IL2CPP.cpp / UE.cpp; cdp and none have none)
+    Mono.cs             payload, for RUNTIME mono (or IL2CPP.cpp / UE.cpp / Native.cpp; cdp and none have none)
     Mono.csproj         for RUNTIME mono only
 ```
 
@@ -341,7 +349,7 @@ Two rules that come up every time:
 
 #### `trainer.h`
 
-`class Trainer : public MonoBase` (or `Il2CppBase` / `UEBase` / `CDPBase`), with one method per cheat. This is where the game knowledge lives.
+`class Trainer : public MonoBase` (or `Il2CppBase` / `UEBase` / `NativeBase` / `CDPBase`, or `TrainerBase` for `none`), with one method per cheat. This is where the game knowledge lives.
 
 When you trace the game's logic, **take the clean path**. If flipping a private field does the job — and it does, because you are writing directly into the object — flip it. There is no requirement to round-trip through a public method just because the game does, and doing so usually adds failure modes rather than removing them.
 
@@ -350,7 +358,7 @@ When you trace the game's logic, **take the clean path**. If flipping a private 
 - it switches every option off when the game instance changes;
 - a reopened trainer takes over the payload the last one left in the game.
 
-What it cannot see is state your `Trainer` keeps about one run of the game, such as a value a hook is forcing or a cached address. Reset that in an override of `detach()`, which every base calls when its game goes away — see [Oil Rush](../trainers/Oil%20Rush%20Trainer/trainer.h). A payload's own state survives a trainer restart, so its setup, such as `Initialize()`, must be safe to run twice.
+What it cannot see is state your `Trainer` keeps about one run of the game, such as a value a hook is forcing or a cached address. Reset that in an override of `detach()`, which every base calls when its game goes away — see [Angry Birds Space](../trainers/Angry%20Birds%20Space%20Trainer/trainer.h). A payload's own state survives a trainer restart, so its setup, such as `Initialize()`, must be safe to run twice.
 
 #### The payload
 
@@ -369,7 +377,9 @@ A `netstandard2.1` payload in a game without `netstandard.dll` cannot resolve ev
 
 **The game's assemblies are also stripped, overload by overload.** Unity removes everything the game itself never calls, so the `mscorlib` a payload runs against is far smaller than the one it compiles against. In Punch The Walls, `Math.Min(double, double)` is gone while `Math.Max(double, double)` and `Math.Round` remain. A call like that compiles, then throws `MissingMethodException` when the cheat reaches it. Prefer plain arithmetic and comparisons to BCL helpers in a payload, and let the payload check in Step 7 confirm the rest.
 
-For `il2cpp` and `ue`, the payload's `IL2CPP.cpp` or `UE.cpp` includes [common/include/NativePayload.h](../common/include/NativePayload.h), the same shared part for native code, in namespace `gcm`. Every export is `extern "C" __declspec(dllexport) DWORD WINAPI Name(LPVOID call)` and returns `gcm::Serve<Args>(call, body)`. `Args` is the struct `trainer.h` passes, and whatever `body` returns is the answer. A one-off action goes through `gcm::RunCheat` and a read through `gcm::ReadFromGame`. A hook on a method the game runs on its main thread every frame calls `gcm::RunQueued()`, and `gcm::Log() << ...` writes to the trainer's console. See [Shift At Midnight](../trainers/Shift%20At%20Midnight%20Trainer/IL2CPP.cpp).
+For `il2cpp`, `ue` and `native`, the payload's `IL2CPP.cpp`, `UE.cpp` or `Native.cpp` includes [common/include/NativePayload.h](../common/include/NativePayload.h), the same shared part for native code, in namespace `gcm`. Every export is `extern "C" __declspec(dllexport) DWORD WINAPI Name(LPVOID call)` and returns `gcm::Serve<Args>(call, body)`. `Args` is the struct `trainer.h` passes, and whatever `body` returns is the answer. A one-off action goes through `gcm::RunCheat` and a read through `gcm::ReadFromGame`. A hook on a method the game runs on its main thread every frame calls `gcm::RunQueued()`, and `gcm::Log() << ...` writes to the trainer's console. See [Shift At Midnight](../trainers/Shift%20At%20Midnight%20Trainer/IL2CPP.cpp).
+
+A `native` payload has no names to find the game's code by, only addresses, and those belong to one build. So it checks the module's link time and image size before it installs anything, and refuses any other build with "This version of the game is not supported." See `EnsureReady` in [Oil Rush](../trainers/Oil%20Rush%20Trainer/Native.cpp).
 
 **Some games stop running frames when they lose focus,** and the trainer has the focus whenever it is clicked. A Unity game with *Run In Background* turned off is one; `Application.runInBackground` cannot simply be switched on, because the game never sets it and its setter is stripped. So a cheat cannot assume the game will run it now. `RunCheat` (`gcm::RunCheat` in a native payload) handles both cases with one rule:
 - **The game is running frames:** it picks the cheat up within a few frames, and the trainer waits for the outcome.
@@ -395,7 +405,7 @@ Payload-side exceptions should carry their type as well as their message, since 
 
 How the reason travels back depends on the runtime, but the answer has the same shape everywhere: `"OK"`, `"OK:<data>"` when there is something to show (a reading, a list), or the reason.
 
-- `mono`, `il2cpp` and `ue`: `invokeCheat()` calls an entry point of the payload, either a static method of `GCMInjection` or an export, and what it returns is the answer. [PayloadChannel.h](../common/include/PayloadChannel.h) carries that answer, the payload's log lines and any failure that comes after the answer. A payload never writes to the channel itself: `MonoPayload.cs` and `NativePayload.h` do.
+- `mono`, `il2cpp`, `ue` and `native`: `invokeCheat()` calls an entry point of the payload, either a static method of `GCMInjection` or an export, and what it returns is the answer. [PayloadChannel.h](../common/include/PayloadChannel.h) carries that answer, the payload's log lines and any failure that comes after the answer. A payload never writes to the channel itself: `MonoPayload.cs` and `NativePayload.h` do.
 - `cdp`: `executeCheat()` runs a script that returns `'fail: <reason>'` to refuse, and a throw is a refusal with its message. A script may leave code running in the page, such as a `setInterval` that holds a value or a handler the game calls later. That code catches its own errors and passes them to `reportFailure()`: `"} catch (e) { " + reportFailure("e") + " }"`. The trainer then shows "A cheat stopped working." as it does for a payload's held cheat. A held value is applied once in the script itself, uncaught, so an error there refuses the click; only the timer's later ticks report. Never leave such an error in an empty `catch`. Being somewhere the cheat has nothing to do, such as out of battle, is not an error: return early instead. See [Zao Meng Xi You](../trainers/Zao%20Meng%20Xi%20You_Wu%20Shuang%20Trainer/trainer.h). If the game shows more than one page, such as a launcher or cloud window beside its own, call `setGamePageTest()` in the `Trainer` constructor with a script that is true only in the game's page. Otherwise the trainer may attach to whichever page DevTools lists first. See [PvZ2 Gardendless](../trainers/PvZ2%20Gardendless%20Trainer/trainer.h).
 - `none`: write `message` directly.
 
@@ -420,7 +430,7 @@ The language switch shows "English" and "简体中文" as they are, so they need
 
 **Hover text gets a short key, `<Option> Info`**, such as `"Set Highscore Info"`. `main.cpp` passes that key, and the sentence is its value in both `en_US` and `zh_CN`. See [Angry Birds Space](../trainers/Angry%20Birds%20Space%20Trainer/translations.json). Labels and refusal messages are their own keys.
 
-`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
+`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`, `native`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
 
 ---
 
@@ -454,7 +464,7 @@ For `none`, the trainer is done here: every cheat was proven in the game before 
 
 ### Step 8 — Test the cheats in the game
 
-For `mono`, `il2cpp`, `ue` and `cdp`, the cheats are written from the game's files, without the game running. So the logic in `trainer.h` and the payload meets the running game for the first time here. **Test every cheat's logic in the game.** For `none`, skip this step. Each cheat was proven live before it went into `trainer.h` ([native_trainer_discovery.md](native_trainer_discovery.md)), and running it again proves nothing new.
+For `mono`, `il2cpp`, `ue` and `cdp`, the cheats are written from the game's files, without the game running. So the logic in `trainer.h` and the payload meets the running game for the first time here. The same goes for a `native` payload: its data was explored live, but its code first runs in the game now. **Test every cheat's logic in the game.** For `none`, skip this step. Each cheat was proven live before it went into `trainer.h` ([native_trainer_discovery.md](native_trainer_discovery.md)), and running it again proves nothing new.
 
 **What is under test is the logic, not the window.** The framework's UI is tested on its own, so leave the layout, the widgets and the language switch alone. For each cheat, ask: does it do what it should to the game? Does it undo it? Does it refuse where it should, with the right reason?
 
@@ -489,7 +499,7 @@ The trainer route, step by step; take from it what your way of testing needs:
    - Switch a toggle off again, and check that the game is back as it was.
    - Try each refusal you predicted, such as before a save is loaded or out of combat, and check its message.
 5. **A game that stops running frames in the background** runs nothing until it is woken. Use `window.ps1 wake -ProcessName <game>`. Posted clicks on the trainer leave the game in front.
-6. **A payload fix** (`mono`, `il2cpp`, `ue`) needs the game restarted. The payload stays loaded for the life of the game process, and a new one with the same name is not loaded over it. So the old payload, and any state it left behind, keeps running until the game restarts. To load a fix:
+6. **A payload fix** (`mono`, `il2cpp`, `ue`, `native`) needs the game restarted. The payload stays loaded for the life of the game process, and a new one with the same name is not loaded over it. So the old payload, and any state it left behind, keeps running until the game restarts. To load a fix:
    1. Close the trainer.
    2. Restart the game.
    3. Rebuild the trainer.
@@ -498,7 +508,7 @@ The trainer route, step by step; take from it what your way of testing needs:
    - Close the trainer with `window.ps1 close -ProcessName "<Game> Trainer"`.
    - Restore the saves from the backup (`saves.ps1 restore`) if the tests changed them, unless the user wants to keep the changes.
    - Close the game only if you started it, and ask if unsure.
-   - Build Release last. Debug and Release share `build/bin/`, and on the maintainer's machine the Release build records the trainer.
+   - Build Release last. Debug and Release share `build/bin/`, and on the maintainer's machine the Release build records the trainer. The same goes for any other trainer you built in Debug, for example to check a change to the shared framework: build it in Release again, or its Debug build stays where the release was.
 8. **Report each cheat** as tested and working, tested and fixed, or not tested and why: it needs a later level, needs real input, or the game runs elevated. Say how you tested it. A cheat that was not tested is said to be untested, plainly. If a cheat's name, type or behaviour ended up different from the list the user agreed to, say what changed and why.
 
 When you hand back a **payload fix** without having tested it in the game, tell the user to restart the game first, for the reason in item 6.
@@ -511,7 +521,7 @@ When you hand back a **payload fix** without having tested it in the game, tell 
 2. Architecture and runtime determined from the install directory; for `mono`, the .NET level too (`netstandard.dll` in `Managed/` or not); for `none`, the case, from recon
 3. Saves found and backed up to `backups\<Game>\` before anything touched the game, or reported as not found in the plan
 4. **The short plan shown to the user and agreed to** (every cheat with toggle or apply, the primary notices, no implementation) before anything was installed, dumped, launched or attached
-5. `none` runtime → [native_trainer_discovery.md](native_trainer_discovery.md): every cheat proven live (the Cheat Engine loop, or the Lua runner); CE patches and the runner removed; `verify_aobs.py` clean
+5. A native game → [native_trainer_discovery.md](native_trainer_discovery.md). `none`: every cheat proven live (the Cheat Engine loop, or the Lua runner); CE patches and the runner removed; `verify_aobs.py` clean. `native`: the payload refuses any other build of the game
 6. Dump tool run, artifacts left inside the game's install directory
 7. Folder created with the seven files, named `<Game Name> Trainer`, `_` for any `": "`
 8. Manifest complete — every required field explicit, `DATE` today's
@@ -520,5 +530,5 @@ When you hand back a **payload fix** without having tested it in the game, tell 
 11. `translations.json` complete in both languages, framework keys included
 12. Debug and Release both build, Release last; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
 13. `mono` → `Mono.cs` holds only the cheats, with `MonoPayload.cs` linked rather than copied; held settings applied in `Tick()`; `Mono.csproj` targets the game's .NET level; the build's payload check passed (where it was skipped: the report says the payload was not checked)
-14. `mono`, `il2cpp`, `ue`, `cdp` → every cheat's logic tested in the game (Step 8), through the trainer or directly, with the result and the way for each in the report; the save restored; anything started for the test closed. `none` → not tested again
+14. `mono`, `il2cpp`, `ue`, `native`, `cdp` → every cheat's logic tested in the game (Step 8), through the trainer or directly, with the result and the way for each in the report; the save restored; anything started for the test closed. `none` → not tested again
 15. On the maintainer's machine: helpers and docs fixed where the session showed them falling short; an unusual game has its `docs/game_specifics/` notes. In a clone: the shared files left as they were, and any local change to them mentioned in the report

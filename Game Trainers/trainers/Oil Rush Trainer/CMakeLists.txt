@@ -1,7 +1,7 @@
 add_trainer(
     ARCH            x86
-    RUNTIME         none
-    DATE            "2026.12.8"
+    RUNTIME         native
+    DATE            "2026.12.24"
     GAME_VERSION    "1.35"
-    TRAINER_VERSION "4.0"
+    TRAINER_VERSION "5.0"
 )
