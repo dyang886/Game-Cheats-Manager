@@ -1,0 +1,32 @@
+{
+    "en_US": {
+        "The Artisan of Glimmith Trainer": "The Artisan of Glimmith Trainer",
+        "Apply": "Apply",
+        "Process Name:": "Process Name:",
+        "Process ID:": "Process ID:",
+        "Please run the game first.": "Please run the game first.",
+        "Failed to activate.": "Failed to activate.",
+        "Failed to activate / deactivate.": "Failed to activate/deactivate.",
+        "A cheat stopped working.": "A cheat stopped working.",
+        "This version of the game is not supported.": "This version of the game is not supported.",
+        "This puzzle comes without a solution, so it was not solved.": "This puzzle comes without a solution, so it was not solved.",
+        "The game did not accept the stored solution of this puzzle.": "The game did not accept the stored solution of this puzzle.",
+        "Auto-Solve Puzzles": "Auto-Solve Puzzles",
+        "Auto-Solve Puzzles Info": "Solves every unsolved puzzle you open. Puzzles you have solved before are left as they are"
+    },
+    "zh_CN": {
+        "The Artisan of Glimmith Trainer": "《格里米斯工匠》修改器",
+        "Apply": "应用",
+        "Process Name:": "进程名称：",
+        "Process ID:": "进程 ID:",
+        "Please run the game first.": "请先运行游戏。",
+        "Failed to activate.": "激活失败。",
+        "Failed to activate / deactivate.": "激活/停用失败。",
+        "A cheat stopped working.": "某项功能已停止生效。",
+        "This version of the game is not supported.": "不支持此版本的游戏。",
+        "This puzzle comes without a solution, so it was not solved.": "此谜题没有自带答案，因此未能完成。",
+        "The game did not accept the stored solution of this puzzle.": "游戏未接受此谜题自带的答案。",
+        "Auto-Solve Puzzles": "自动完成谜题",
+        "Auto-Solve Puzzles Info": "打开未完成的谜题时自动完成，已完成过的谜题保持不变"
+    }
+}

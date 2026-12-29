@@ -121,7 +121,7 @@ For the plan, you only need to know which tool the runtime takes. Installing and
 |---|---|---|
 | `mono` | `tools/ILSpy/ilspycmd.exe` (`ilspy`) | C# source from `Assembly-CSharp.dll` |
 | `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`); the scripts in `scripts/trainer_making/il2cpp/` | `dump.cs`, method addresses, metadata; encrypted metadata copied out of the running game; a method's code with its calls named, and its callers |
-| `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game | a C++ SDK of the game's reflected classes |
+| `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game with `scripts/trainer_making/ue/inject.py` | a C++ SDK of the game's reflected classes |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
 | `cdp`, a Flash game played through Ruffle | `tools/FFDec/ffdec.jar` (`ffdec`), on the user's own Java; `scripts/trainer_making/flash/avm1.py` | the SWF's ActionScript; its action blocks, disassembled and assembled |
 | `none`, `native` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/trainer_making/native/`, and in `lua/` or `unigine/` beside it for a game written in one of those | RTTI class map, then live scans, watches and verified patches; or the game's scripts, and Lua run inside it |
@@ -142,6 +142,8 @@ For `ue`, Dumper-7 writes its SDK to `C:\Dumper-7` unless a `Dumper-7.ini` besid
 [Settings]
 SDKGenerationPath=GCM_Dump
 ```
+
+With that file in place and the game at its main menu, `python -I scripts\trainer_making\ue\inject.py <exe name> tools\Dumper-7\x64\Release\Dumper-7.dll --wait "<exe folder>\GCM_Dump"` loads the dumper and returns once the SDK is written. Copy its `CppSDK` folder into the trainer's folder; the Release build prunes what the payload does not use. `SDK_SOURCES` always needs `Basic.cpp`, `CoreUObject_functions.cpp` and `Engine_functions.cpp`, plus the `_functions.cpp` of each package whose functions the payload calls. Dumper-7 only sees what is loaded, so a class that belongs to a level is missing from a dump made at the main menu.
 
 For `cdp`, the question is how the trainer gets into the game's page. The `CDPBase` constructor takes a `CDPLaunchMethod`, documented in [CDPBase.h](../common/include/CDPBase.h):
 - **`WebView2EnvVar`** (WebView2, Tauri) and **`CommandLineArg`** (Electron, CEF, NW.js) start the game with a DevTools port.
@@ -487,6 +489,8 @@ The tools in `scripts/trainer_making/` cover the trainer route and seeing the ga
 **Why without administrator rights.** A trainer's manifest asks for them. Windows drops input that a program without them sends to an elevated window, and refuses to capture that window; `capture_window.ps1` then fails with "it runs elevated?". A plain `Start-Process` of the trainer asks the user for rights through UAC; don't use it. Started through `start_trainer.ps1`, the trainer runs with your rights, which is enough for a game the user started normally. Only the user can test a game that itself runs as administrator.
 
 **Coordinates.** All three screen tools use the window's client coordinates: the pixels of a capture at `-Scale 1`, whatever the monitor's scaling. Posted input leaves the user's cursor and keyboard alone, and the window can stay behind others. `-Real` moves the user's cursor and brings the window to the front, so use it only with the user's agreement.
+
+**A game that ignores posted clicks**, as Unreal games can, may still be driven without the user's mouse: load a throwaway DLL with `ue\inject.py` that calls the game's own functions on its main thread, such as a menu button's handler or the click on an object. Build it from the SDK in `GCM_Dump`, in a scratch folder. `docs/game_specifics/artisan_of_glimmith_internals.md` has one to start from (maintainer only). When a test crashes the game, repeat the same steps with the cheat off before blaming either side: the probe calls functions at moments the game never would.
 
 The trainer route, step by step; take from it what your way of testing needs:
 
