@@ -4,10 +4,13 @@
 // MonoBridge.dll (the MONOBRIDGE_DLL resource, built from MonoBridge.cpp) to load and call it.
 //
 // On the first call the trainer loads the bridge into the game, has it load the payload, and calls
-// GCMInjection.Initialize(). Every cheat is then a static method of GCMInjection that returns its
-// answer - "OK", "OK:<data>" or the reason it refused - which the bridge hands back as the call's
-// answer (see PayloadChannel.h) and invokeCheat() passes on. The payload's log, and any failure that
-// comes after an answer, arrive through takePayloadEvents() like any payload's.
+// GCMInjection.Initialize(), both on the game's main thread. A game that is still starting refuses that
+// call with "The game is still loading. Try again in a moment.", and the next one tries again.
+//
+// Every cheat is then a static method of GCMInjection that returns its answer - "OK", "OK:<data>" or
+// the reason it refused - which the bridge hands back as the call's answer (see PayloadChannel.h) and
+// invokeCheat() passes on. The payload's log, and any failure that comes after an answer, arrive
+// through takePayloadEvents() like any payload's.
 #pragma once
 
 #include "TrainerBase.h"
@@ -49,11 +52,11 @@ protected:
     bool invokeCheat(const std::string &method, const std::vector<Param> &params, std::string &message, std::string *data = nullptr)
     {
         message.clear();
-        if (!ready && !setUp())
+        if (!ready && !setUp(message))
             return false;
 
         std::string reply;
-        return invokeMethod(method, params, reply) && acceptReply(reply, message, data);
+        return invokeMethod("InvokeMethodThread", method, params, reply) && acceptReply(reply, message, data);
     }
 
 private:
@@ -99,8 +102,8 @@ private:
     std::wstring assemblyPath;
 
     /// Each step once: a step that failed is tried again on the next call, the ones before it are
-    /// kept.
-    bool setUp()
+    /// kept. False with the reason in message when the game refused, or on stderr.
+    bool setUp(std::string &message)
     {
         if (!hProcess)
         {
@@ -109,17 +112,12 @@ private:
         }
         if (!bridge.base && !injectPayload("MONOBRIDGE_DLL", L"MonoBridge.dll", bridge))
             return false;
-        if (assemblyPath.empty() && !loadAssembly())
+        if (assemblyPath.empty() && !loadAssembly(message))
             return false;
 
-        std::string reply, message;
-        if (!invokeMethod("Initialize", {}, reply))
+        std::string reply;
+        if (!invokeMethod("InvokeMethodOnMainThread", "Initialize", {}, reply) || !acceptReply(reply, message))
             return false;
-        if (!acceptReply(reply, message))
-        {
-            std::cerr << "[!] The payload could not start: " << message << "\n";
-            return false;
-        }
 
         ready = true;
         return true;
@@ -133,7 +131,7 @@ private:
         assemblyPath.clear();
     }
 
-    bool loadAssembly()
+    bool loadAssembly(std::string &message)
     {
         assemblyPath = extractResource("MONO_DLL", L"Mono.dll");
         if (assemblyPath.empty())
@@ -151,7 +149,7 @@ private:
         std::memcpy(block.data() + sizeof(LoadAssemblyParams), path.c_str(), path.size() + 1);
 
         std::string reply;
-        if (!runBridge("LoadAssemblyThread", remote, block, "Loading the payload", reply))
+        if (!runBridge("LoadAssemblyOnMainThread", remote, block, "Loading the payload", reply) || !acceptReply(reply, message))
         {
             removeExtracted(assemblyPath);
             assemblyPath.clear();
@@ -160,9 +158,10 @@ private:
         return true;
     }
 
-    /// Calls GCMInjection.<method>(params...) through the bridge, with its answer in reply. False,
-    /// with the reason on stderr, when the method could not be found or run, or threw.
-    bool invokeMethod(const std::string &method, const std::vector<Param> &params, std::string &reply)
+    /// Calls GCMInjection.<method>(params...) through the bridge's exportName, which says on what
+    /// thread, with its answer in reply. False, with the reason on stderr, when the method could not be
+    /// found or run, or threw.
+    bool invokeMethod(const char *exportName, const std::string &method, const std::vector<Param> &params, std::string &reply)
     {
         // The block, then the class and method names, the argument values, and the strings they
         // point to - all at the addresses they will have in the game.
@@ -218,7 +217,7 @@ private:
         invoke->paramValues = reinterpret_cast<ParamValue *>(reinterpret_cast<uintptr_t>(remote) + valuesOffset);
 
         const std::string what = std::string(PAYLOAD_CLASS) + "." + method;
-        if (!runBridge("InvokeMethodThread", remote, block, what, reply))
+        if (!runBridge(exportName, remote, block, what, reply))
             return false;
         if (reply.empty())
         {

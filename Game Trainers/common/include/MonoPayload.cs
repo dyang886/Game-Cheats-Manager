@@ -111,6 +111,9 @@ public static partial class GCMInjection
     /// </summary>
     private const int PickUpMs = 300;
 
+    /// <summary>The game has not run a frame yet. A translations.json key, which MonoBridge.cpp answers with too.</summary>
+    private const string GameStillLoading = "The game is still loading. Try again in a moment.";
+
     private const string DispatcherName = "GCM MainThreadDispatcher";
 
     static partial void Tick();
@@ -118,11 +121,15 @@ public static partial class GCMInjection
     static partial void LateTick();
 
     /// <summary>
-    /// The trainer's first call. A dispatcher already there is from an earlier run of the trainer,
-    /// which this payload outlived.
+    /// The trainer's first call, and the only one MonoBridge makes on the game's main thread: adding an
+    /// object from another thread while Unity is still starting crashes the game. A dispatcher already
+    /// there is from an earlier run of the trainer, which this payload outlived.
     /// </summary>
     public static string Initialize()
     {
+        if (Time.frameCount == 0)
+            return GameStillLoading;
+
         if (GameObject.Find(DispatcherName) != null)
             return ResponseOk;
 

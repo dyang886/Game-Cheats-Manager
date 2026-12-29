@@ -28,7 +28,7 @@ param(
 Add-Type -AssemblyName System.Drawing
 
 $window = Select-Window $ProcessName $Title $Handle
-if ($window.Minimized) { throw "The window is minimized: $(Format-Window $window). Restore it first (window.ps1 front)." }
+if ($window.Minimized) { throw "The window is minimized: $(Format-Window $window). Restore it first (window.ps1 behind)." }
 
 $region = New-Object System.Drawing.Rectangle 0, 0, $window.Width, $window.Height
 if ($Crop) {

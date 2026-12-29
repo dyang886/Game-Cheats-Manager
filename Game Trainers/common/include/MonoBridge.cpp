@@ -1,7 +1,19 @@
 // MonoBridge.cpp
 // The native half of a Mono trainer, loaded into the game by MonoBase.h. It loads the trainer's C#
-// payload (Mono.dll) into the game's root domain and calls its static methods, each on a thread the
-// trainer starts. What a method returns is the call's answer (see PayloadChannel.h).
+// payload (Mono.dll) into the game's root domain and calls its static methods. What a method returns
+// is the call's answer (see PayloadChannel.h). The trainer runs these exports, each on a thread it
+// starts in the game:
+//
+//   LoadAssemblyOnMainThread   has the game's main thread load the payload
+//   InvokeMethodOnMainThread   has it call a method: Initialize(), which adds an object to the game
+//   InvokeMethodThread         calls a method on the trainer's own thread, as for every cheat
+//
+// The first two are the only calls that can come while the game is still starting, when touching Mono
+// or Unity from another thread can crash it. See "The game's main thread".
+//
+// Each returns 0 when the call was made, with its answer in the block's reply. Otherwise it returns 1
+// with the reason in reply instead - "Failed to find class" or a managed exception, say - so a call
+// that never reached the payload still says why.
 //
 // The payload reaches the rest of the channel through the exports below, which MonoPayload.cs
 // declares with [DllImport("MonoBridge.dll")]:
@@ -9,14 +21,12 @@
 //   WriteLog(text)              a line for the trainer's console
 //   WriteFailure(origin, text)  something answered OK went wrong later
 //   CallOrigin()                the origin of the call running on this thread; 0 on any other
-//
-// LoadAssemblyThread and InvokeMethodThread return 0 when the call was made, InvokeMethodThread with
-// the method's answer in the block's reply. Otherwise they return 1 with the reason in reply instead -
-// "Failed to find class" or a managed exception, say - so a call that never reached the payload
-// still says why.
 #include <Windows.h>
 #include <cstring>
+#include <cwchar>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PayloadChannel.h"
@@ -70,6 +80,7 @@ struct MonoApi
     MonoDomain *(*getRootDomain)();
     MonoThread *(*threadAttach)(MonoDomain *);
     MonoAssembly *(*assemblyOpen)(const char *, void *);
+    MonoImage *(*imageLoaded)(const char *);
     MonoImage *(*getImage)(MonoAssembly *);
     MonoClass *(*classFromName)(MonoImage *, const char *, const char *);
     MonoMethod *(*getMethod)(MonoClass *, const char *, int);
@@ -81,7 +92,6 @@ struct MonoApi
     void (*monoFree)(void *);
 };
 
-static MonoDomain *g_domain = nullptr;
 static MonoAssembly *g_loadedAssembly = nullptr;
 static PayloadChannel::EventWriter g_events;
 static thread_local uint64_t t_origin = 0;
@@ -92,6 +102,8 @@ static T GetMonoProc(HMODULE module, const char *name)
     return reinterpret_cast<T>(GetProcAddress(module, name));
 }
 
+static constexpr char kNoMono[] = "The game has no Mono runtime the bridge can use (mono-2.0-bdwgc.dll).";
+
 static bool ResolveMonoApi(MonoApi &api)
 {
     HMODULE monoModule = GetModuleHandleA("mono-2.0-bdwgc.dll");
@@ -101,6 +113,7 @@ static bool ResolveMonoApi(MonoApi &api)
     api.getRootDomain = GetMonoProc<MonoDomain *(*)()>(monoModule, "mono_get_root_domain");
     api.threadAttach = GetMonoProc<MonoThread *(*)(MonoDomain *)>(monoModule, "mono_thread_attach");
     api.assemblyOpen = GetMonoProc<MonoAssembly *(*)(const char *, void *)>(monoModule, "mono_assembly_open");
+    api.imageLoaded = GetMonoProc<MonoImage *(*)(const char *)>(monoModule, "mono_image_loaded");
     api.getImage = GetMonoProc<MonoImage *(*)(MonoAssembly *)>(monoModule, "mono_assembly_get_image");
     api.classFromName = GetMonoProc<MonoClass *(*)(MonoImage *, const char *, const char *)>(monoModule, "mono_class_from_name");
     api.getMethod = GetMonoProc<MonoMethod *(*)(MonoClass *, const char *, int)>(monoModule, "mono_class_get_method_from_name");
@@ -111,8 +124,8 @@ static bool ResolveMonoApi(MonoApi &api)
     api.stringToUtf8 = GetMonoProc<char *(*)(MonoString *)>(monoModule, "mono_string_to_utf8");
     api.monoFree = GetMonoProc<void (*)(void *)>(monoModule, "mono_free");
 
-    return api.getRootDomain && api.threadAttach && api.assemblyOpen && api.getImage && api.classFromName &&
-           api.getMethod && api.runtimeInvoke && api.stringNew && api.objectGetClass && api.stringClass &&
+    return api.getRootDomain && api.threadAttach && api.assemblyOpen && api.imageLoaded && api.getImage &&
+           api.classFromName && api.getMethod && api.runtimeInvoke && api.stringNew && api.objectGetClass && api.stringClass &&
            api.stringToUtf8 && api.monoFree;
 }
 
@@ -159,25 +172,24 @@ static DWORD Fail(PayloadChannel::Call &call, const std::string &reason)
     return 1;
 }
 
-/// The root domain, with the calling thread attached to it; nullptr with the reason in error.
-static MonoDomain *AttachToMono(MonoApi &api, std::string &error)
+/// Attaches the calling thread to the root domain. False with the reason in error.
+static bool AttachToMono(MonoApi &api, std::string &error)
 {
     if (!ResolveMonoApi(api))
     {
-        error = "The game has no Mono runtime the bridge can use (mono-2.0-bdwgc.dll).";
-        return nullptr;
+        error = kNoMono;
+        return false;
     }
 
-    if (!g_domain)
-        g_domain = api.getRootDomain();
-    if (!g_domain)
+    MonoDomain *domain = api.getRootDomain();
+    if (!domain)
     {
         error = "Mono has no root domain yet.";
-        return nullptr;
+        return false;
     }
 
-    api.threadAttach(g_domain);
-    return g_domain;
+    api.threadAttach(domain);
+    return true;
 }
 
 /// A managed string as UTF-8.
@@ -202,36 +214,10 @@ static std::string DescribeException(MonoObject *exc, const MonoApi &api)
     return description.empty() ? "The method threw an exception, and it could not be described." : description;
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI LoadAssemblyThread(LPVOID lpParam)
+/// Calls the method params names, on the thread this runs on.
+static DWORD InvokeMethod(const MonoApi &api, InvokeMethodParams &params)
 {
-    auto *params = static_cast<LoadAssemblyParams *>(lpParam);
-    if (!params || !params->path)
-        return 1;
-
-    MonoApi api{};
-    std::string error;
-    if (!AttachToMono(api, error))
-        return Fail(params->call, error);
-
-    g_loadedAssembly = api.assemblyOpen(params->path, nullptr);
-    if (!g_loadedAssembly)
-        return Fail(params->call, std::string("Mono could not load ") + params->path);
-
-    return 0;
-}
-
-extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
-{
-    auto *params = static_cast<InvokeMethodParams *>(lpParam);
-    if (!params)
-        return 1;
-    PayloadChannel::Call &call = params->call;
-
-    MonoApi api{};
-    std::string error;
-    if (!AttachToMono(api, error))
-        return Fail(call, error);
-
+    PayloadChannel::Call &call = params.call;
     if (!g_loadedAssembly)
         return Fail(call, "The payload is not loaded.");
 
@@ -241,20 +227,20 @@ extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
 
     // A payload class that will not load is nearly always a reference the game does not have, such
     // as netstandard.dll; scripts/verify_payload.ps1 lists them.
-    MonoClass *klass = api.classFromName(image, params->namespaceName, params->className);
+    MonoClass *klass = api.classFromName(image, params.namespaceName, params.className);
     if (!klass)
-        return Fail(call, std::string("Failed to find class ") + params->className +
+        return Fail(call, std::string("Failed to find class ") + params.className +
                               " in the payload - it references something the game does not have.");
 
-    MonoMethod *method = api.getMethod(klass, params->methodName, params->paramCount);
+    MonoMethod *method = api.getMethod(klass, params.methodName, params.paramCount);
     if (!method)
-        return Fail(call, std::string("Failed to find method ") + params->className + "." + params->methodName +
-                              " taking " + std::to_string(params->paramCount) + " arguments.");
+        return Fail(call, std::string("Failed to find method ") + params.className + "." + params.methodName +
+                              " taking " + std::to_string(params.paramCount) + " arguments.");
 
-    std::vector<void *> args(params->paramCount);
-    for (int i = 0; i < params->paramCount; ++i)
+    std::vector<void *> args(params.paramCount);
+    for (int i = 0; i < params.paramCount; ++i)
     {
-        ParamValue &pv = params->paramValues[i];
+        ParamValue &pv = params.paramValues[i];
         switch (pv.type)
         {
         case ParamValue::INT:
@@ -264,7 +250,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
             args[i] = &pv.f;
             break;
         case ParamValue::STRING:
-            args[i] = api.stringNew(g_domain, pv.s);
+            args[i] = api.stringNew(api.getRootDomain(), pv.s);
             if (!args[i])
                 return Fail(call, "Mono could not create a string argument.");
             break;
@@ -282,9 +268,187 @@ extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
     if (exc)
         return Fail(call, DescribeException(exc, api));
     if (result && api.objectGetClass(result) != api.stringClass())
-        return Fail(call, std::string(params->className) + "." + params->methodName + " does not return a string.");
+        return Fail(call, std::string(params.className) + "." + params.methodName + " does not return a string.");
 
     const std::string answer = result ? ToUtf8(result, api) : "";
     PayloadChannel::SetReply(call, answer.c_str(), answer.size());
     return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// The game's main thread
+// ------------------------------------------------------------------------------------------------
+// Until Unity has loaded its scripts and run a frame, Mono and the engine are still being set up on
+// the main thread, and using them from another one crashes the game sooner or later. A trainer can be
+// clicked that early, so what sets the payload up runs on the main thread itself, from a hook on the
+// messages it reads. It reads them between frames, never in the middle of one, and goes on reading
+// them while a game that pauses out of focus runs no frames.
+
+/// The answer to a call that came too early. A translations.json key.
+static constexpr char kStillLoading[] = "The game is still loading. Try again in a moment.";
+
+/// The longest a game takes to read its next message, unless it is loading.
+static constexpr DWORD kMainThreadWaitMs = 2000;
+
+struct MainThreadWork
+{
+    std::function<void()> run;
+    HANDLE done;
+};
+
+static SRWLOCK g_callLock = SRWLOCK_INIT; // one call waits on the main thread at a time
+static SRWLOCK g_workLock = SRWLOCK_INIT;
+static MainThreadWork *g_work = nullptr;
+
+static LRESULT CALLBACK OnMainThreadMessage(int code, WPARAM removed, LPARAM message)
+{
+    if (code >= 0)
+    {
+        AcquireSRWLockExclusive(&g_workLock);
+        MainThreadWork *work = std::exchange(g_work, nullptr);
+        ReleaseSRWLockExclusive(&g_workLock);
+
+        if (work)
+        {
+            work->run();
+            SetEvent(work->done); // work is the waiting thread's, and gone from here on
+        }
+    }
+    return CallNextHookEx(nullptr, code, removed, message);
+}
+
+/// The Unity window, whose thread is the main one. nullptr while there is none yet.
+static HWND GameWindow()
+{
+    HWND found = nullptr;
+    EnumWindows(
+        [](HWND window, LPARAM result) -> BOOL
+        {
+            DWORD process = 0;
+            wchar_t name[32] = L"";
+            GetWindowThreadProcessId(window, &process);
+            if (process != GetCurrentProcessId() || !GetClassNameW(window, name, ARRAYSIZE(name)) || wcscmp(name, L"UnityWndClass") != 0)
+                return TRUE;
+            *reinterpret_cast<HWND *>(result) = window;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found;
+}
+
+/// Runs run on the main thread and waits for it. False when it did not run and will not: there is no
+/// window yet, or the game read no message in time, as while it loads.
+static bool RunOnMainThread(std::function<void()> run)
+{
+    const HWND window = GameWindow();
+    if (!window)
+        return false;
+
+    MainThreadWork work{std::move(run), CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    if (!work.done)
+        return false;
+
+    AcquireSRWLockExclusive(&g_callLock);
+    AcquireSRWLockExclusive(&g_workLock);
+    g_work = &work;
+    ReleaseSRWLockExclusive(&g_workLock);
+
+    const HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, OnMainThreadMessage, nullptr, GetWindowThreadProcessId(window, nullptr));
+    bool ran = hook && PostMessageW(window, WM_NULL, 0, 0) && WaitForSingleObject(work.done, kMainThreadWaitMs) == WAIT_OBJECT_0;
+    if (!ran)
+    {
+        // Taken back, unless the main thread has just started on it: then it is waited out, since it
+        // works on this thread's memory.
+        AcquireSRWLockExclusive(&g_workLock);
+        const bool started = std::exchange(g_work, nullptr) == nullptr;
+        ReleaseSRWLockExclusive(&g_workLock);
+        if (started)
+            ran = WaitForSingleObject(work.done, INFINITE) == WAIT_OBJECT_0;
+    }
+
+    if (hook)
+        UnhookWindowsHookEx(hook);
+    ReleaseSRWLockExclusive(&g_callLock);
+    CloseHandle(work.done);
+    return ran;
+}
+
+/// Whether Unity has loaded the game's scripts, and its own with them. Asked on the main thread, where
+/// they are loaded in one go.
+static bool HasLoadedScripts(const MonoApi &api)
+{
+    return api.imageLoaded("UnityEngine.CoreModule") || api.imageLoaded("UnityEngine");
+}
+
+/// Runs body on the main thread once the game has its scripts, and returns what it returned. A game
+/// that is not there yet answers with kStillLoading.
+static DWORD OnMainThread(PayloadChannel::Call &call, const std::function<DWORD(const MonoApi &)> &body)
+{
+    DWORD result = 0;
+    const char *tooEarly = nullptr;
+    const bool ran = RunOnMainThread(
+        [&]
+        {
+            // Mono starts before there is a window, so by now it is there or never will be. This
+            // thread is Mono's already, and is not attached again.
+            MonoApi api{};
+            if (!ResolveMonoApi(api))
+                result = Fail(call, kNoMono);
+            else if (!HasLoadedScripts(api))
+                tooEarly = "The game has not loaded its scripts yet.";
+            else
+                result = body(api);
+        });
+    if (!ran)
+        tooEarly = "The game's main thread did not take the call.";
+    if (!tooEarly)
+        return result;
+
+    Log(tooEarly);
+    PayloadChannel::SetReply(call, kStillLoading, sizeof(kStillLoading) - 1);
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// What the trainer runs
+// ------------------------------------------------------------------------------------------------
+
+extern "C" __declspec(dllexport) DWORD WINAPI LoadAssemblyOnMainThread(LPVOID lpParam)
+{
+    auto *params = static_cast<LoadAssemblyParams *>(lpParam);
+    if (!params || !params->path)
+        return 1;
+
+    return OnMainThread(params->call,
+                        [params](const MonoApi &api) -> DWORD
+                        {
+                            g_loadedAssembly = api.assemblyOpen(params->path, nullptr);
+                            if (!g_loadedAssembly)
+                                return Fail(params->call, std::string("Mono could not load ") + params->path);
+
+                            PayloadChannel::SetReply(params->call, "OK", 2);
+                            return 0;
+                        });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodOnMainThread(LPVOID lpParam)
+{
+    auto *params = static_cast<InvokeMethodParams *>(lpParam);
+    if (!params)
+        return 1;
+
+    return OnMainThread(params->call, [params](const MonoApi &api) { return InvokeMethod(api, *params); });
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI InvokeMethodThread(LPVOID lpParam)
+{
+    auto *params = static_cast<InvokeMethodParams *>(lpParam);
+    if (!params)
+        return 1;
+
+    MonoApi api{};
+    std::string error;
+    if (!AttachToMono(api, error))
+        return Fail(params->call, error);
+    return InvokeMethod(api, *params);
 }

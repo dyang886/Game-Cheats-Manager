@@ -40,7 +40,7 @@ param(
 . (Join-Path $PSScriptRoot "screen_common.ps1")
 
 $window = Select-Window $ProcessName $Title $Handle
-if ($window.Minimized) { throw "The window is minimized: $(Format-Window $window). Bring it back first (window.ps1 front)." }
+if ($window.Minimized) { throw "The window is minimized: $(Format-Window $window). Bring it back first (window.ps1 behind)." }
 $Values = @($Values)
 
 function Need([int]$count, [string]$usage) {

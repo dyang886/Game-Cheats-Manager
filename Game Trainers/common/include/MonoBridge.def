@@ -1,6 +1,7 @@
 LIBRARY MonoBridge
 EXPORTS
-    LoadAssemblyThread
+    LoadAssemblyOnMainThread
+    InvokeMethodOnMainThread
     InvokeMethodThread
     WriteLog
     WriteFailure

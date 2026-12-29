@@ -6,6 +6,8 @@
 #   list    visible windows: handle, process, title, client size and how it is scaled
 #   info    the one window a command would act on (the largest match)
 #   front   bring it to the front and give it the keyboard - this takes the focus from the user
+#   behind  put it behind every other window, without taking the focus. Restores a minimized one, so
+#           that it can be captured and take posted input while the user works on
 #   wake    tell it, by posted messages, that it is the active window, without taking the focus. A
 #           game that stops running frames when it loses focus runs again; one that checks the
 #           real foreground window instead does not, and needs front.
@@ -16,7 +18,7 @@
 # A trainer's process name is its folder name, e.g. -ProcessName "Angry Birds Space Trainer".
 
 param(
-    [Parameter(Position = 0)] [ValidateSet("list", "info", "front", "wake", "sleep", "close")] [string]$Command = "list",
+    [Parameter(Position = 0)] [ValidateSet("list", "info", "front", "behind", "wake", "sleep", "close")] [string]$Command = "list",
     [string]$ProcessName,
     [string]$Title,
     [string]$Handle,
@@ -41,6 +43,11 @@ switch ($Command) {
     "front" {
         if (Set-WindowFront $window) { "in front: $(Format-Window (Get-WindowInfo $h))" }
         else { throw "Windows kept $(Format-Window $window) behind the window in front. Click it yourself, or ask the user to." }
+    }
+    "behind" {
+        if ($window.Minimized) { [void][GcmScreen]::ShowWindow($h, 4) } # SW_SHOWNOACTIVATE
+        [void][GcmScreen]::SetWindowPos($h, [IntPtr]1, 0, 0, 0, 0, 0x13) # HWND_BOTTOM; SWP_NOSIZE | NOMOVE | NOACTIVATE
+        "behind the others: $(Format-Window (Get-WindowInfo $h))"
     }
     "wake" {
         [void][GcmScreen]::PostMessageW($h, $WM_ACTIVATEAPP, [IntPtr]1, [IntPtr]0)
