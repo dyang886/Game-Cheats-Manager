@@ -6,15 +6,6 @@ target_include_directories(Common INTERFACE
     $<INSTALL_INTERFACE:include>
 )
 
-# Per-architecture prebuilt libraries
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(MONO_BRIDGE_DEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/x64")
-    set(MINHOOK_LIB "${CMAKE_CURRENT_SOURCE_DIR}/libs/x64/libMinHook.x64.lib")
-else()
-    set(MONO_BRIDGE_DEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/x86")
-    set(MINHOOK_LIB "${CMAKE_CURRENT_SOURCE_DIR}/libs/x86/libMinHook.x86.lib")
-endif()
-
 # Windows libraries the trainer code uses: ws2_32 for CDPBase, psapi and shlwapi for a trainer's own
 # calls.
 target_link_libraries(Common INTERFACE
@@ -47,31 +38,25 @@ target_compile_definitions(ImGui PUBLIC
 # and the refresh rate, windowscodecs (WIC) to decode the cover.
 target_link_libraries(ImGui PUBLIC d3d11 d3dcompiler dwmapi imm32 windowscodecs)
 
-# GodotBridge runs a Godot trainer's script in the game (RUNTIME godot), for 64-bit games only. It goes
-# to GODOT_BRIDGE_DLL, in the build tree, where add_trainer() embeds it from.
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    add_library(GodotBridge SHARED "${CMAKE_CURRENT_SOURCE_DIR}/include/GodotBridge.cpp")
-    target_link_libraries(GodotBridge PRIVATE Common)
-    add_custom_command(TARGET GodotBridge POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:GodotBridge>" "${GODOT_BRIDGE_DLL}"
-        COMMENT "Staging GodotBridge.dll"
-        VERBATIM
-    )
-endif()
-
-# Define MonoBridge as a shared library
+# The bridges are loaded into a game to run a trainer's payload there: MonoBridge its Mono.dll (RUNTIME
+# mono), GodotBridge its script (RUNTIME godot, 64-bit games only). They go to BRIDGE_DIR, in the build
+# tree, where add_trainer() embeds them from.
 add_library(MonoBridge SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/include/MonoBridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/MonoBridge.def"
 )
+set(BRIDGES MonoBridge)
 
-# Link MonoBridge to Common
-target_link_libraries(MonoBridge PRIVATE Common)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_library(GodotBridge SHARED "${CMAKE_CURRENT_SOURCE_DIR}/include/GodotBridge.cpp")
+    list(APPEND BRIDGES GodotBridge)
+endif()
 
-# Post-build command to move only MonoBridge.dll to the destination
-add_custom_command(TARGET MonoBridge POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:MonoBridge>"
-        "${MONO_BRIDGE_DEST_DIR}/MonoBridge.dll"
-    COMMENT "Moving MonoBridge.dll to ${MONO_BRIDGE_DEST_DIR}"
-)
+foreach(bridge IN LISTS BRIDGES)
+    target_link_libraries(${bridge} PRIVATE Common)
+    add_custom_command(TARGET ${bridge} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${bridge}>" "${BRIDGE_DIR}/${bridge}.dll"
+        COMMENT "Staging ${bridge}.dll"
+        VERBATIM
+    )
+endforeach()

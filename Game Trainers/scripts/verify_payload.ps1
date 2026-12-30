@@ -159,7 +159,11 @@ function Get-Cecil {
             return $null
         }
 
-        if ((Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash -ne $cecilSha512) {
+        # Not Get-FileHash: a build started from PowerShell 7 hands its own module path down to this
+        # Windows PowerShell, which then does not find the command.
+        $sha512 = [Security.Cryptography.SHA512]::Create()
+        $hash = [BitConverter]::ToString($sha512.ComputeHash([IO.File]::ReadAllBytes($package))) -replace '-'
+        if ($hash -ne $cecilSha512) {
             Fail "mono.cecil.$cecilVersion.nupkg from NuGet does not match its pinned SHA-512, so it was not used."
         }
 

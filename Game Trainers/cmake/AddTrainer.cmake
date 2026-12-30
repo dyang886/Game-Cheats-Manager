@@ -74,8 +74,36 @@
 # the UI demo's icon and cover (demo/CMakeLists.txt).
 get_filename_component(GCM_ASSETS_DIR "${CMAKE_SOURCE_DIR}/../src/assets" ABSOLUTE)
 
-# Where common/CMakeLists.txt puts the bridge every godot trainer embeds.
-set(GODOT_BRIDGE_DLL "${CMAKE_BINARY_DIR}/staged/GodotBridge.dll")
+# Where common/CMakeLists.txt puts the bridges that mono and godot trainers embed. Both architectures
+# are built in the same build tree, so each has a folder of its own.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(BRIDGE_DIR "${CMAKE_BINARY_DIR}/staged/x64")
+else()
+    set(BRIDGE_DIR "${CMAKE_BINARY_DIR}/staged/x86")
+endif()
+
+# The build's own Python, with scripts/requirements.txt in it. Checked here because a missing one would
+# otherwise only show as "The system cannot find the path specified" halfway through the build.
+set(BUILD_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+if(NOT EXISTS "${BUILD_PYTHON}")
+    message(FATAL_ERROR
+        "The build needs a Python environment at .venv. Create it once, in ${CMAKE_SOURCE_DIR}:\n"
+        "  python -m venv .venv\n"
+        "  .venv\\Scripts\\python -m pip install -r scripts\\requirements.txt")
+endif()
+
+# Writes a generated file only when its text is new. build_trainers.ps1 configures before every build,
+# and a resources.rc with a new time stamp compiles and links its trainer again, into an executable
+# that differs from the last one though nothing in it changed.
+function(write_if_changed path text)
+    if(EXISTS "${path}")
+        file(READ "${path}" current)
+        if("${current}" STREQUAL "${text}")
+            return()
+        endif()
+    endif()
+    file(WRITE "${path}" "${text}")
+endfunction()
 
 function(add_trainer)
     cmake_parse_arguments(ARG
@@ -142,7 +170,8 @@ function(add_trainer)
 
     set(TRAINER_DEPS "")
     set(TRAINER_LIBS "")
-    set(RC_DEPENDS "")
+    # Everything resources.rc names, so that a change to any of it embeds it again.
+    set(RC_DEPENDS "${GCM_ASSETS_DIR}/logo.ico" "${TRAINER_DIR}/logo.jpg" "${TRAINER_DIR}/translations.json")
     set(RC_EXTRA "")
 
     set(MINHOOK_LIB "${CMAKE_SOURCE_DIR}/common/libs/${ARG_ARCH}/libMinHook.${ARG_ARCH}.lib")
@@ -165,7 +194,7 @@ function(add_trainer)
     list(APPEND FONT_INPUTS "${CMAKE_SOURCE_DIR}/common/assets/font_charset.txt")
     add_custom_command(
         OUTPUT "${FONT_OUTPUT}"
-        COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
+        COMMAND "${BUILD_PYTHON}"
                 "${CMAKE_SOURCE_DIR}/scripts/font_processor.py"
                 ${FONT_INPUTS}
                 --font "${CMAKE_SOURCE_DIR}/scripts/NotoSansSC-Regular.ttf"
@@ -233,9 +262,9 @@ function(add_trainer)
 
         # MonoBridge is built first so its DLL exists to embed; it is not linked.
         list(APPEND TRAINER_DEPS ${GAME_NAME}_Mono MonoBridge)
-        list(APPEND RC_DEPENDS "${MONO_DLL}")
+        list(APPEND RC_DEPENDS "${MONO_DLL}" "${BRIDGE_DIR}/MonoBridge.dll")
         string(APPEND RC_EXTRA
-            "MONOBRIDGE_DLL RCDATA \"${CMAKE_SOURCE_DIR}/common/libs/${ARG_ARCH}/MonoBridge.dll\"\n"
+            "MONOBRIDGE_DLL RCDATA \"${BRIDGE_DIR}/MonoBridge.dll\"\n"
             "MONO_DLL RCDATA \"${MONO_DLL}\"\n")
 
     elseif(ARG_RUNTIME MATCHES "^(il2cpp|ue|native)$")
@@ -296,7 +325,7 @@ function(add_trainer)
         # reads a different set of files.
         if(ARG_RUNTIME STREQUAL "ue" AND CMAKE_GENERATOR MATCHES "Visual Studio")
             add_custom_command(TARGET ${PAYLOAD_TARGET} POST_BUILD
-                COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
+                COMMAND "${BUILD_PYTHON}"
                     "${CMAKE_SOURCE_DIR}/scripts/prune_cpp_sdk.py"
                     "${UE_SDK_DIR}"
                     "${CMAKE_CURRENT_BINARY_DIR}/${PAYLOAD_TARGET}.dir/$<CONFIG>"
@@ -321,9 +350,9 @@ function(add_trainer)
         # The scripts are embedded as they are: the game compiles them. The bridge is built first so
         # its DLL exists to embed; it is not linked.
         list(APPEND TRAINER_DEPS GodotBridge)
-        list(APPEND RC_DEPENDS "${GODOT_SCRIPT}" "${GODOT_SHARED_SCRIPT}" "${GODOT_BRIDGE_DLL}")
+        list(APPEND RC_DEPENDS "${GODOT_SCRIPT}" "${GODOT_SHARED_SCRIPT}" "${BRIDGE_DIR}/GodotBridge.dll")
         string(APPEND RC_EXTRA
-            "GODOTBRIDGE_DLL RCDATA \"${GODOT_BRIDGE_DLL}\"\n"
+            "GODOTBRIDGE_DLL RCDATA \"${BRIDGE_DIR}/GodotBridge.dll\"\n"
             "GODOTPAYLOAD_GD RCDATA \"${GODOT_SHARED_SCRIPT}\"\n"
             "GODOT_GD RCDATA \"${GODOT_SCRIPT}\"\n")
 
@@ -340,7 +369,7 @@ function(add_trainer)
     string(APPEND RC_CONTENT "TRANSLATION_JSON RCDATA \"${TRAINER_DIR}/translations.json\"\n")
     string(APPEND RC_CONTENT "FONT_TTF RCDATA \"${FONT_OUTPUT}\"\n")
     string(APPEND RC_CONTENT "${RC_EXTRA}")
-    file(WRITE "${RC_FILE}" "${RC_CONTENT}")
+    write_if_changed("${RC_FILE}" "${RC_CONTENT}")
 
     # Executable.
     add_executable(${GAME_NAME} "${TRAINER_DIR}/main.cpp" "${RC_FILE}")
@@ -402,7 +431,7 @@ function(add_trainer)
     set(REGISTRY_SCRIPT "${CMAKE_SOURCE_DIR}/scripts/maintainer/update_gcm_registry.py")
     if(EXISTS "${REGISTRY_SCRIPT}")
         add_custom_command(TARGET ${GAME_NAME} POST_BUILD
-            COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
+            COMMAND "${BUILD_PYTHON}"
                 "${REGISTRY_SCRIPT}"
                 "${CMAKE_SOURCE_DIR}/data/gcm_trainers.json"
                 --game-name "${REGISTRY_GAME_NAME}"

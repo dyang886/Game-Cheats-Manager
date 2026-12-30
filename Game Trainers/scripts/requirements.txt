@@ -1,3 +1,2 @@
 fonttools
 boto3
-openpyxl

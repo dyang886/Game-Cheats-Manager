@@ -9,9 +9,8 @@ docs/*
 !docs/create_trainer.md
 !docs/native_trainer_discovery.md
 *.sln
-MonoBridge.dll
 scripts/maintainer/
 data/user_trainers.json
-data/user_trainers.xlsx
-data/completed_trainers.txt
+data/completed_trainers.json
+data/reviewed_trainers.json
 data/User Trainers/

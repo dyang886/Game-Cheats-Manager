@@ -21,7 +21,7 @@ set(FONT_INPUTS
 )
 add_custom_command(
     OUTPUT "${FONT_OUTPUT}"
-    COMMAND "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe"
+    COMMAND "${BUILD_PYTHON}"
             "${CMAKE_SOURCE_DIR}/scripts/font_processor.py"
             ${FONT_INPUTS}
             --font "${CMAKE_SOURCE_DIR}/scripts/NotoSansSC-Regular.ttf"
@@ -35,15 +35,16 @@ add_custom_command(
 add_custom_target(UI_Demo_SubsetFont DEPENDS "${FONT_OUTPUT}")
 
 set(RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/resources.rc")
-file(WRITE "${RC_FILE}"
+string(CONCAT RC_CONTENT
     "APP_ICON ICON \"${GCM_ASSETS_DIR}/logo.ico\"\n"
     "LOGO_IMG RCDATA \"${GCM_ASSETS_DIR}/logo.png\"\n"
     "TRANSLATION_JSON RCDATA \"${DEMO_DIR}/translations.json\"\n"
     "FONT_TTF RCDATA \"${FONT_OUTPUT}\"\n"
 )
+write_if_changed("${RC_FILE}" "${RC_CONTENT}")
 set_source_files_properties("${RC_FILE}" PROPERTIES
     LANGUAGE RC
-    OBJECT_DEPENDS "${FONT_OUTPUT}"
+    OBJECT_DEPENDS "${GCM_ASSETS_DIR}/logo.ico;${GCM_ASSETS_DIR}/logo.png;${DEMO_DIR}/translations.json;${FONT_OUTPUT}"
 )
 
 add_executable(UI_Demo "${DEMO_DIR}/main.cpp" "${DEMO_DIR}/trainer.h" "${RC_FILE}")

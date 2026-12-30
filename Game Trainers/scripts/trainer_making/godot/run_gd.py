@@ -18,7 +18,7 @@ A GDScript error in an exported game goes to the game's log, by default
 bridge catches that and says so, but in a _process() it takes the game down, so check for null there.
 In Git Bash put a script that names a "/root/..." path in a file, or the shell rewrites the path.
 
-It uses the bridge a Godot trainer carries, build/staged/GodotBridge.dll, so build one first. The
+It uses the bridge a Godot trainer carries, build/staged/x64/GodotBridge.dll, so build one first. The
 copy it loads is its own, so a trainer can be attached at the same time.
 """
 
@@ -136,7 +136,7 @@ def main():
     parser.add_argument("process")
     parser.add_argument("file", nargs="?", help="a .gd file with run()")
     parser.add_argument("-e", "--expression")
-    parser.add_argument("--bridge", default=os.path.join(ROOT, "build", "staged", "GodotBridge.dll"))
+    parser.add_argument("--bridge", default=os.path.join(ROOT, "build", "staged", "x64", "GodotBridge.dll"))
     args = parser.parse_args()
     if bool(args.file) == bool(args.expression):
         parser.error("pass a file or -e, one of the two")
