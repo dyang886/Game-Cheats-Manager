@@ -16,8 +16,8 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "native")]
-    [string[]]$Only = @("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "native"),
+    [ValidateSet("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "gdre", "native")]
+    [string[]]$Only = @("ilspy", "il2cppdumper", "cpp2il", "dumper7", "ffdec", "gdre", "native"),
     [string]$CheatEngineDir,
     [switch]$Force
 )
@@ -58,6 +58,14 @@ $FFDec = @{
     Version = "26.6.0"
     Url     = "https://github.com/jindrapetrik/jpexs-decompiler/releases/download/version26.6.0/ffdec_26.6.0.zip"
     Sha256  = "91ca988d223ba111e0c73b70b2c4929e1d042083cae9c5be13bf605c5f5c2615"
+}
+
+# https://github.com/GDRETools/gdsdecomp - GDRE Tools, the Godot decompiler: a pack's GDScript, scenes and
+# resources. The hash is GitHub's digest for the asset.
+$Gdre = @{
+    Version = "2.7.4"
+    Url     = "https://github.com/GDRETools/gdsdecomp/releases/download/v2.7.4/GDRE_tools-v2.7.4-windows.zip"
+    Sha256  = "af24c563eee501effb194d83595de64696c32547b2246034dbfb891a24bfa0ad"
 }
 
 # https://github.com/Encryqed/Dumper-7 - no releases, so a commit on main, which git verifies by its hash.
@@ -218,6 +226,21 @@ function Install-FFDec {
             "Install a Java runtime (8 or later), then run .\scripts\setup_tools.ps1 -Only ffdec again."))
     }
     return "$(Get-RepoPath $jar) - run it with java -jar"
+}
+
+function Install-Gdre {
+    $dir = Join-Path $toolsDir "GDRE"
+    $exe = Join-Path $dir "gdre_tools.exe"
+    if ((Test-Current $dir $Gdre.Version) -and (Test-Path -LiteralPath $exe)) { Write-Host "  already set up"; return Get-RepoPath $exe }
+
+    Reset-ToolDir $dir
+    $zip = Join-Path $dir "gdre.zip"
+    Save-Download $Gdre.Url $zip SHA256 $Gdre.Sha256
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+    Remove-Item -LiteralPath $zip
+    if (-not (Test-Path -LiteralPath $exe)) { throw "the zip has no gdre_tools.exe" }
+    Set-Stamp $dir $Gdre.Version
+    return Get-RepoPath $exe
 }
 
 function Install-Cpp2IL {
@@ -496,6 +519,7 @@ $steps = [ordered]@{
     cpp2il       = @{ Title = "Cpp2IL $($Cpp2IL.Version)"; Run = { Install-Cpp2IL } }
     dumper7      = @{ Title = "Dumper-7 $($Dumper7.Commit.Substring(0, 7))"; Run = { Install-Dumper7 } }
     ffdec        = @{ Title = "JPEXS FFDec $($FFDec.Version)"; Run = { Install-FFDec } }
+    gdre         = @{ Title = "GDRE Tools $($Gdre.Version)"; Run = { Install-Gdre } }
     native       = @{ Title = "native: .NET $DotNetChannel, CheatEngine.Mcp $($CheatEngineMcp.Version), Cheat Engine $CheatEngineVersion"; Run = { Install-Native } }
 }
 

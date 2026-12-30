@@ -1,6 +1,6 @@
 // TrainerBase.h
 // The base for trainers that change the game from outside it (RUNTIME none), and the process and
-// payload layer the Mono, IL2CPP and UE bases build on (see "Payloads").
+// payload layer the Mono, IL2CPP, UE, native and Godot bases build on (see "Payloads").
 //
 // Every cheat changes the game through a named modification, and disable(name) undoes any of them:
 //
@@ -585,9 +585,9 @@ protected:
     // ------------------------------------------------------------------------------------------------
     // Payloads
     // ------------------------------------------------------------------------------------------------
-    // The mono, il2cpp, ue and native runtimes run code inside the game. The trainer carries a DLL as an
-    // RCDATA resource, writes it to a folder of its own under %TEMP%, has the game load it, and calls
-    // its exports, each on a thread it starts in the game:
+    // The mono, il2cpp, ue, native and godot runtimes run code inside the game. The trainer carries a
+    // DLL as an RCDATA resource, writes it to a folder of its own under %TEMP%, has the game load it,
+    // and calls its exports, each on a thread it starts in the game:
     //
     //     extern "C" __declspec(dllexport) DWORD WINAPI Export(LPVOID call);
     //
@@ -599,7 +599,8 @@ protected:
     // through takePayloadEvents().
     //
     // A C++ payload includes NativePayload.h, which answers the calls and runs cheats on the
-    // game's main thread; a Mono payload is reached through MonoBridge (MonoBase.h).
+    // game's main thread; a Mono payload is reached through MonoBridge (MonoBase.h), and a Godot
+    // one through GodotBridge (GodotBase.h).
 
     /// A payload as the trainer holds it.
     struct Payload
@@ -874,6 +875,16 @@ protected:
         return path;
     }
 
+    /// The trainer's RCDATA resource, or empty when it has none.
+    static std::string_view resourceData(const char *resourceName)
+    {
+        const HMODULE self = GetModuleHandleW(nullptr);
+        const HRSRC resource = FindResourceA(self, resourceName, MAKEINTRESOURCEA(10)); // RT_RCDATA
+        const HGLOBAL loaded = resource ? LoadResource(self, resource) : nullptr;
+        const char *data = loaded ? static_cast<const char *>(LockResource(loaded)) : nullptr;
+        return data ? std::string_view(data, SizeofResource(self, resource)) : std::string_view();
+    }
+
     /// Deletes a file extractResource() wrote, and its folder. A file still loaded somewhere stays.
     static void removeExtracted(const std::wstring &path)
     {
@@ -1033,16 +1044,6 @@ private:
         }
         std::cout << "[+] Found " << toUtf8(fileName) << " from an earlier run in the game at 0x" << std::hex << payload.base << std::dec << "\n";
         return true;
-    }
-
-    /// The trainer's RCDATA resource, or empty when it has none.
-    static std::string_view resourceData(const char *resourceName)
-    {
-        const HMODULE self = GetModuleHandleW(nullptr);
-        const HRSRC resource = FindResourceA(self, resourceName, MAKEINTRESOURCEA(10)); // RT_RCDATA
-        const HGLOBAL loaded = resource ? LoadResource(self, resource) : nullptr;
-        const char *data = loaded ? static_cast<const char *>(LockResource(loaded)) : nullptr;
-        return data ? std::string_view(data, SizeofResource(self, resource)) : std::string_view();
     }
 
     /// Whether the file at path holds exactly data.

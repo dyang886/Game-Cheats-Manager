@@ -47,6 +47,18 @@ target_compile_definitions(ImGui PUBLIC
 # and the refresh rate, windowscodecs (WIC) to decode the cover.
 target_link_libraries(ImGui PUBLIC d3d11 d3dcompiler dwmapi imm32 windowscodecs)
 
+# GodotBridge runs a Godot trainer's script in the game (RUNTIME godot), for 64-bit games only. It goes
+# to GODOT_BRIDGE_DLL, in the build tree, where add_trainer() embeds it from.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_library(GodotBridge SHARED "${CMAKE_CURRENT_SOURCE_DIR}/include/GodotBridge.cpp")
+    target_link_libraries(GodotBridge PRIVATE Common)
+    add_custom_command(TARGET GodotBridge POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:GodotBridge>" "${GODOT_BRIDGE_DLL}"
+        COMMENT "Staging GodotBridge.dll"
+        VERBATIM
+    )
+endif()
+
 # Define MonoBridge as a shared library
 add_library(MonoBridge SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/include/MonoBridge.cpp"

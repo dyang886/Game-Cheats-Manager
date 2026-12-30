@@ -135,6 +135,10 @@
 //   ue       Native.cpp. Both answer through the call itself; see PayloadChannel.h. A cheat that
 //   native   throws is a refusal with the exception's type and message.
 //
+//   godot    invokeCheat() calls a function of Godot.gd, which returns the same answers. GDScript has
+//            no exceptions, and an exported game does not check for null: a call on it crashes. So a
+//            cheat checks for what it needs and returns the reason itself.
+//
 //   cdp      executeCheat() runs the cheat's script, which returns 'fail: <reason>' to refuse. A
 //            throw is a refusal with the error's message. What the script leaves running in the
 //            page - a timer that holds a value, a handler the game calls later - catches its own

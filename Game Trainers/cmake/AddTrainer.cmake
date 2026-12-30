@@ -47,6 +47,8 @@
 #   ue       UE.cpp plus the game's Dumper-7 SDK -> UE.dll against MinHook
 #   native   Native.cpp -> Native.dll against MinHook, for a game that is neither of those two
 #            (all three include common/include/NativePayload.h)
+#   godot    Godot.gd, embedded as text with common/include/GodotPayload.gd and GodotBridge.dll,
+#            which runs the two as one script in the game (Godot 4, x64 only)
 #   cdp      no payload - drives the game over the DevTools protocol; links winhttp, ole32, comdlg32
 #
 # The name is derived, not declared: the folder name is already the product name, the executable
@@ -71,6 +73,9 @@
 # GCM's own logo.ico and logo.png, from the app's src/assets one level up: every trainer's icon, and
 # the UI demo's icon and cover (demo/CMakeLists.txt).
 get_filename_component(GCM_ASSETS_DIR "${CMAKE_SOURCE_DIR}/../src/assets" ABSOLUTE)
+
+# Where common/CMakeLists.txt puts the bridge every godot trainer embeds.
+set(GODOT_BRIDGE_DLL "${CMAKE_BINARY_DIR}/staged/GodotBridge.dll")
 
 function(add_trainer)
     cmake_parse_arguments(ARG
@@ -116,9 +121,12 @@ function(add_trainer)
     if(NOT ARG_ARCH MATCHES "^(x64|x86)$")
         message(FATAL_ERROR "add_trainer(): unsupported ARCH '${ARG_ARCH}' (expected: x64, x86)")
     endif()
-    if(NOT ARG_RUNTIME MATCHES "^(none|mono|il2cpp|ue|native|cdp)$")
+    if(NOT ARG_RUNTIME MATCHES "^(none|mono|il2cpp|ue|native|godot|cdp)$")
         message(FATAL_ERROR
-            "add_trainer(): unsupported RUNTIME '${ARG_RUNTIME}' (expected: none, mono, il2cpp, ue, native, cdp)")
+            "add_trainer(): unsupported RUNTIME '${ARG_RUNTIME}' (expected: none, mono, il2cpp, ue, native, godot, cdp)")
+    endif()
+    if(ARG_RUNTIME STREQUAL "godot" AND NOT ARG_ARCH STREQUAL "x64")
+        message(FATAL_ERROR "add_trainer(): RUNTIME godot is for x64 games only (GodotBridge.cpp)")
     endif()
 
     # An option that means nothing for this runtime is an error, not a silent no-op.
@@ -302,6 +310,22 @@ function(add_trainer)
         list(APPEND RC_DEPENDS "${PAYLOAD_DLL}")
         string(TOUPPER "${PAYLOAD_NAME}_DLL" PAYLOAD_RESOURCE)
         string(APPEND RC_EXTRA "${PAYLOAD_RESOURCE} RCDATA \"${PAYLOAD_DLL}\"\n")
+
+    elseif(ARG_RUNTIME STREQUAL "godot")
+        set(GODOT_SCRIPT "${TRAINER_DIR}/Godot.gd")
+        set(GODOT_SHARED_SCRIPT "${CMAKE_SOURCE_DIR}/common/include/GodotPayload.gd")
+        if(NOT EXISTS "${GODOT_SCRIPT}")
+            message(FATAL_ERROR "add_trainer(): RUNTIME godot needs Godot.gd in ${TRAINER_NAME}")
+        endif()
+
+        # The scripts are embedded as they are: the game compiles them. The bridge is built first so
+        # its DLL exists to embed; it is not linked.
+        list(APPEND TRAINER_DEPS GodotBridge)
+        list(APPEND RC_DEPENDS "${GODOT_SCRIPT}" "${GODOT_SHARED_SCRIPT}" "${GODOT_BRIDGE_DLL}")
+        string(APPEND RC_EXTRA
+            "GODOTBRIDGE_DLL RCDATA \"${GODOT_BRIDGE_DLL}\"\n"
+            "GODOTPAYLOAD_GD RCDATA \"${GODOT_SHARED_SCRIPT}\"\n"
+            "GODOT_GD RCDATA \"${GODOT_SCRIPT}\"\n")
 
     elseif(ARG_RUNTIME STREQUAL "cdp")
         # No payload - the trainer drives the game over a WebSocket. winhttp opens it, comdlg32 is

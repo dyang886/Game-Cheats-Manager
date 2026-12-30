@@ -80,10 +80,13 @@ Runtime is decided by what is on disk:
 | `<Game>_Data/Managed/Assembly-CSharp.dll`, `mono-2.0-bdwgc.dll` | `mono` | `MonoBase` |
 | `GameAssembly.dll` + `<Game>_Data/il2cpp_data/Metadata/global-metadata.dat` | `il2cpp` | `Il2CppBase` |
 | `Engine/`, `<Game>/Binaries/Win64/`, `.pak` files | `ue` | `UEBase` |
+| A `.pck` file beside the exe, or a `pck` section in the exe itself, whose data starts with `GDPC` | `godot` | `GodotBase` |
 | Electron / NW.js / Chromium layout, `resources/app.asar` | `cdp` | `CDPBase` |
 | A native executable with none of the above | `none`, or `native` when its cheats need a payload | `TrainerBase`, or `NativeBase` |
 
 For `mono`, the same listing answers one more question: **which .NET level the game was built at.** Look in `<Game>_Data/Managed/` for `netstandard.dll`. With it, the game is at Unity's .NET Standard level; with only `mscorlib.dll`, it is at the .NET Framework level. This decides the payload's target framework — see [The payload](#the-payload) — and getting it wrong produces a payload that builds cleanly and fails on every cheat in-game.
+
+For `godot`, the five numbers after `GDPC` in the pack's header are its format, the engine's major, minor and patch version, and its flags. `GodotBase` works in 64-bit games on Godot 4.2 or later. An older or 32-bit one is a native game. Bit 0 of the flags means the pack's file list is encrypted.
 
 For a native game, run recon on the executable as well. It only reads the game's files. `--out` keeps its report in this repo's `build/` for now, rather than in the game's folder:
 
@@ -122,6 +125,7 @@ For the plan, you only need to know which tool the runtime takes. Installing and
 | `mono` | `tools/ILSpy/ilspycmd.exe` (`ilspy`) | C# source from `Assembly-CSharp.dll` |
 | `il2cpp` | `tools/Il2CppDumper/Il2CppDumper.exe` (`il2cppdumper`), or `tools/Cpp2IL/Cpp2IL.exe` (`cpp2il`); the scripts in `scripts/trainer_making/il2cpp/` | `dump.cs`, method addresses, metadata; encrypted metadata copied out of the running game; a method's code with its calls named, and its callers |
 | `ue` | `tools/Dumper-7/x64/Release/Dumper-7.dll` (`dumper7`), injected into the running game with `scripts/trainer_making/ue/inject.py` | a C++ SDK of the game's reflected classes |
+| `godot` | `tools/GDRE/gdre_tools.exe` (`gdre`); `scripts/trainer_making/godot/run_gd.py` | the game's GDScript and scenes; GDScript run in the running game |
 | `cdp` | the game's own DevTools endpoint | live JS objects, read at runtime |
 | `cdp`, a Flash game played through Ruffle | `tools/FFDec/ffdec.jar` (`ffdec`), on the user's own Java; `scripts/trainer_making/flash/avm1.py` | the SWF's ActionScript; its action blocks, disassembled and assembled |
 | `none`, `native` | your own Cheat Engine 7.7 and `tools/native/` (`native`); the scripts in `scripts/trainer_making/native/`, and in `lua/` or `unigine/` beside it for a game written in one of those | RTTI class map, then live scans, watches and verified patches; or the game's scripts, and Lua run inside it |
@@ -144,6 +148,16 @@ SDKGenerationPath=GCM_Dump
 ```
 
 With that file in place and the game at its main menu, `python -I scripts\trainer_making\ue\inject.py <exe name> tools\Dumper-7\x64\Release\Dumper-7.dll --wait "<exe folder>\GCM_Dump"` loads the dumper and returns once the SDK is written. Copy its `CppSDK` folder into the trainer's folder; the Release build prunes what the payload does not use. `SDK_SOURCES` always needs `Basic.cpp`, `CoreUObject_functions.cpp` and `Engine_functions.cpp`, plus the `_functions.cpp` of each package whose functions the payload calls. Dumper-7 only sees what is loaded, so a class that belongs to a level is missing from a dump made at the main menu.
+
+For `godot`, GDRE Tools turns the pack back into a project. This takes its scripts, scenes and settings and leaves the art:
+
+```
+tools\GDRE\gdre_tools.exe --headless "--recover=<game dir>\<Game>.exe" "--output=<game dir>\GCM_Dump\project" --include=*.gdc --include=*.scn --include=res://project.binary
+```
+
+Give `--recover` the `.pck` instead when the pack is a file of its own. A pack whose file list or scripts are encrypted also needs `--key`, the game's own key, which is in its exe. In the project, `project.godot` lists the autoloads, the objects a cheat usually starts from. The `[connection]` lines at the end of a `.tscn` say which script hears of what.
+
+`scripts\trainer_making\godot\run_gd.py` runs GDScript in the running game and prints the result, once a Godot trainer has been built. Use it to read the game's state (`-e "GameManager.health"`), to press the game's buttons through their own functions, or to try a cheat before it goes into `Godot.gd`.
 
 For `cdp`, the question is how the trainer gets into the game's page. The `CDPBase` constructor takes a `CDPLaunchMethod`, documented in [CDPBase.h](../common/include/CDPBase.h):
 - **`WebView2EnvVar`** (WebView2, Tauri) and **`CommandLineArg`** (Electron, CEF, NW.js) start the game with a DevTools port.
@@ -170,7 +184,7 @@ Before anything touches the game, find where it keeps its saves and back them up
    ```
 
    It lists the likely places, most specific first, each with its file count, size and newest change:
-   - where the engine keeps saves: Unity's `AppData\LocalLow\<company>\<product>` and its PlayerPrefs registry key, or an Unreal project's `%LOCALAPPDATA%\<Project>\Saved`;
+   - where the engine keeps saves: Unity's `AppData\LocalLow\<company>\<product>` and its PlayerPrefs registry key, an Unreal project's `%LOCALAPPDATA%\<Project>\Saved`, or a Godot project's `%APPDATA%\Godot\app_userdata\<Project>`, which also holds the game's log;
    - Steam's `userdata\<account>\<app id>`, where Steam Cloud games keep them;
    - the files Steam Cloud syncs for the game, read from that folder's `remotecache.vdf`, and the folder where each one is. A game on Steam's Auto-Cloud keeps its saves outside `userdata`. The `userdata` folder then holds only that sync record, and `find` says so: back up the folders the synced files are in, not the record;
    - folders named like the game, its exe or its company under Documents, My Games, Saved Games and AppData.
@@ -273,7 +287,7 @@ trainers/<Game> Trainer/
     trainer.h           class Trainer : public <Runtime>Base - the cheat logic
     translations.json   en_US and zh_CN, one entry per user-visible string
     logo.jpg            cover art, this exact filename
-    Mono.cs             payload, for RUNTIME mono (or IL2CPP.cpp / UE.cpp / Native.cpp; cdp and none have none)
+    Mono.cs             payload, for RUNTIME mono (or IL2CPP.cpp / UE.cpp / Native.cpp / Godot.gd; cdp and none have none)
     Mono.csproj         for RUNTIME mono only
 ```
 
@@ -351,7 +365,7 @@ Two rules that come up every time:
 
 #### `trainer.h`
 
-`class Trainer : public MonoBase` (or `Il2CppBase` / `UEBase` / `NativeBase` / `CDPBase`, or `TrainerBase` for `none`), with one method per cheat. This is where the game knowledge lives.
+`class Trainer : public MonoBase` (or `Il2CppBase` / `UEBase` / `NativeBase` / `GodotBase` / `CDPBase`, or `TrainerBase` for `none`), with one method per cheat. This is where the game knowledge lives.
 
 When you trace the game's logic, **take the clean path**. If flipping a private field does the job — and it does, because you are writing directly into the object — flip it. There is no requirement to round-trip through a public method just because the game does, and doing so usually adds failure modes rather than removing them.
 
@@ -383,6 +397,14 @@ For `il2cpp`, `ue` and `native`, the payload's `IL2CPP.cpp`, `UE.cpp` or `Native
 
 A `native` payload has no names to find the game's code by, only addresses, and those belong to one build. So it checks the module's link time and image size before it installs anything, and refuses any other build with "This version of the game is not supported." See `EnsureReady` in [Oil Rush](../trainers/Oil%20Rush%20Trainer/Native.cpp).
 
+For `godot`, the payload is a script, `Godot.gd`, which the game compiles itself. The trainer carries it as text, together with [common/include/GodotPayload.gd](../common/include/GodotPayload.gd), the shared part, and [GodotBridge.cpp](../common/include/GodotBridge.cpp), which adds the two to the game's scene tree as one node:
+- It starts with `extends Node`, is indented with tabs, and names the game's autoloads and classes directly. Each cheat is a function that returns `"OK"`, `"OK:<data>"` or the reason it refused. It runs on the game's main thread, by the same rule as every payload (below).
+- A held cheat's upkeep goes in `_process()`, which also runs while the game is paused. It reports a failure with `report_frame_failure()`, and `log_line()` writes to the trainer's console.
+- **Check everything for `null` before using it.** An exported game has no such check of its own, so a call on `null` in `_process()` crashes the game. In a cheat's function the bridge catches it and answers "The cheat crashed inside the game. Please restart the game."
+- A class or autoload the game does not have, such as one an update removed, fails the whole script on the first click, and the line is in the game's log. A function or variable that one of them lacks is not noticed: the script gets `null` and goes on. So check the few a cheat stands on (`"damage" in lives`), and test every cheat again when the game updates.
+
+See [Beat Banger](../trainers/Beat%20Banger%20Trainer/Godot.gd).
+
 **Some games stop running frames when they lose focus,** and the trainer has the focus whenever it is clicked. A Unity game with *Run In Background* turned off is one; `Application.runInBackground` cannot simply be switched on, because the game never sets it and its setter is stripped. So a cheat cannot assume the game will run it now. `RunCheat` (`gcm::RunCheat` in a native payload) handles both cases with one rule:
 - **The game is running frames:** it picks the cheat up within a few frames, and the trainer waits for the outcome.
 - **The game has stopped:** nothing has picked the cheat up after 300 ms. The trainer is answered OK at once and the cheat runs when the game resumes. If it refuses then, the trainer shows the refusal as soon as it arrives, in the alert the click would have had, and switches the toggle off. Its taskbar button flashes if the game is in front.
@@ -408,6 +430,7 @@ Payload-side exceptions should carry their type as well as their message, since 
 How the reason travels back depends on the runtime, but the answer has the same shape everywhere: `"OK"`, `"OK:<data>"` when there is something to show (a reading, a list), or the reason.
 
 - `mono`, `il2cpp`, `ue` and `native`: `invokeCheat()` calls an entry point of the payload, either a static method of `GCMInjection` or an export, and what it returns is the answer. [PayloadChannel.h](../common/include/PayloadChannel.h) carries that answer, the payload's log lines and any failure that comes after the answer. A payload never writes to the channel itself: `MonoPayload.cs` and `NativePayload.h` do.
+- `godot`: `invokeCheat()` calls a function of `Godot.gd`, and the String it returns is the answer. GDScript has no exceptions, so nothing turns an error into a refusal for you: check for what the cheat needs, and return the reason.
 - `cdp`: `executeCheat()` runs a script that returns `'fail: <reason>'` to refuse, and a throw is a refusal with its message. A script may leave code running in the page, such as a `setInterval` that holds a value or a handler the game calls later. That code catches its own errors and passes them to `reportFailure()`: `"} catch (e) { " + reportFailure("e") + " }"`. The trainer then shows "A cheat stopped working." as it does for a payload's held cheat. A held value is applied once in the script itself, uncaught, so an error there refuses the click; only the timer's later ticks report. Never leave such an error in an empty `catch`. Being somewhere the cheat has nothing to do, such as out of battle, is not an error: return early instead. See [Zao Meng Xi You](../trainers/Zao%20Meng%20Xi%20You_Wu%20Shuang%20Trainer/trainer.h). If the game shows more than one page, such as a launcher or cloud window beside its own, call `setGamePageTest()` in the `Trainer` constructor with a script that is true only in the game's page. Otherwise the trainer may attach to whichever page DevTools lists first. See [PvZ2 Gardendless](../trainers/PvZ2%20Gardendless%20Trainer/trainer.h).
 - `none`: write `message` directly.
 
@@ -432,7 +455,7 @@ The language switch shows "English" and "简体中文" as they are, so they need
 
 **Hover text gets a short key, `<Option> Info`**, such as `"Set Highscore Info"`. `main.cpp` passes that key, and the sentence is its value in both `en_US` and `zh_CN`. See [Angry Birds Space](../trainers/Angry%20Birds%20Space%20Trainer/translations.json). Labels and refusal messages are their own keys.
 
-`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`, `native`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread, and `"The game is still loading. Try again in a moment."`, the refusal of a first click that comes while the game is still starting. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
+`<Display Name>` is the window title — the folder name with `_` restored to `": "`, as above. Its `zh_CN` value is the game's Chinese name in 《》 followed by 修改器, with no space: `《植物大战僵尸：重植版》修改器`. A game with no Chinese name keeps its English one inside the brackets: `《NIMRODS》修改器`. A trainer with a lookup table also needs `"Failed to load the list."`, and one whose payload reads it through `ReadFromGame` (`gcm::ReadFromGame`) also needs `"The game is not responding. Switch back to the game and try again."`, the answer before the game has been read once. A trainer with a payload (`mono`, `il2cpp`, `ue`, `native`) or a `cdp` trainer also needs `"A cheat stopped working."`, the alert for a held cheat whose upkeep failed. A `mono` trainer also needs `"Please restart the game and the trainer."`, the shared payload's refusal once it has lost the game's main thread, and `"The game is still loading. Try again in a moment."`, the refusal of a first click that comes while the game is still starting. A `godot` trainer also needs `"A cheat stopped working."`, `"The game is still loading. Try again in a moment."` and `"The cheat crashed inside the game. Please restart the game."`. A `cdp` trainer shows a Launch Game button of its own at the top of the window, so it also needs `"Launch Game"` and `"Failed to launch game."`. When it launches the game from a path rather than through Steam, it also needs `"Select Game Executable"`, the file picker's title and the prompt under the button before a path is set, and `"Please set the game path first."`. Add every predicted refusal your cheats can return alongside them. If a string lives outside this file — in a lookup table built by the payload, say — list its source in `TRANSLATION_EXTRA` so the font subset covers it.
 
 ---
 
@@ -466,13 +489,13 @@ For `none`, the trainer is done here: every cheat was proven in the game before 
 
 ### Step 8 — Test the cheats in the game
 
-For `mono`, `il2cpp`, `ue` and `cdp`, the cheats are written from the game's files, without the game running. So the logic in `trainer.h` and the payload meets the running game for the first time here. The same goes for a `native` payload: its data was explored live, but its code first runs in the game now. **Test every cheat's logic in the game.** For `none`, skip this step. Each cheat was proven live before it went into `trainer.h` ([native_trainer_discovery.md](native_trainer_discovery.md)), and running it again proves nothing new.
+For `mono`, `il2cpp`, `ue`, `godot` and `cdp`, the cheats are written from the game's files, without the game running. So the logic in `trainer.h` and the payload meets the running game for the first time here. The same goes for a `native` payload: its data was explored live, but its code first runs in the game now. **Test every cheat's logic in the game.** For `none`, skip this step. Each cheat was proven live before it went into `trainer.h` ([native_trainer_discovery.md](native_trainer_discovery.md)), and running it again proves nothing new.
 
 **What is under test is the logic, not the window.** The framework's UI is tested on its own, so leave the layout, the widgets and the language switch alone. For each cheat, ask: does it do what it should to the game? Does it undo it? Does it refuse where it should, with the right reason?
 
 **How you test is your choice.** Pick whatever reaches the logic most directly and shows the result most clearly, with the trainer or without it. Some ways:
 - **Through the built trainer.** This tests `trainer.h` and the payload together, with the real refusal messages, and is usually the most direct: start it, click a cheat, look at the game.
-- **Straight at the logic.** For a `cdp` cheat, run its script in the game's page over DevTools. Or write a throwaway console program that includes `trainer.h` and calls the method. Or read the value the cheat changed with Cheat Engine.
+- **Straight at the logic.** For a `cdp` cheat, run its script in the game's page over DevTools. For a `godot` one, read what it changed, and bring the game to where it applies, with `run_gd.py`. Or write a throwaway console program that includes `trainer.h` and calls the method. Or read the value the cheat changed with Cheat Engine.
 - **Mixed.** Apply the cheat through the trainer and check its effect in memory, or the other way round.
 
 Stay within what the user agreed to in Step 3. Throwaway test code goes in a scratch folder, never in the trainer's folder.
@@ -508,6 +531,8 @@ The trainer route, step by step; take from it what your way of testing needs:
    2. Restart the game.
    3. Rebuild the trainer.
    4. Start it again.
+
+   A `godot` trainer needs none of that for a change to `Godot.gd`: close the trainer, rebuild it and start it again. The new script takes the old one's place on the first click. Only a change to the bridge itself needs the game restarted.
 7. **Finish.**
    - Close the trainer with `window.ps1 close -ProcessName "<Game> Trainer"`.
    - Restore the saves from the backup (`saves.ps1 restore`) if the tests changed them, unless the user wants to keep the changes.
@@ -534,5 +559,5 @@ When you hand back a **payload fix** without having tested it in the game, tell 
 11. `translations.json` complete in both languages, framework keys included
 12. Debug and Release both build, Release last; source folder clean; on the maintainer's machine, the Release build recorded `DATE` in `data/gcm_trainers.json`
 13. `mono` → `Mono.cs` holds only the cheats, with `MonoPayload.cs` linked rather than copied; held settings applied in `Tick()`; `Mono.csproj` targets the game's .NET level; the build's payload check passed (where it was skipped: the report says the payload was not checked)
-14. `mono`, `il2cpp`, `ue`, `native`, `cdp` → every cheat's logic tested in the game (Step 8), through the trainer or directly, with the result and the way for each in the report; the save restored; anything started for the test closed. `none` → not tested again
+14. `mono`, `il2cpp`, `ue`, `native`, `godot`, `cdp` → every cheat's logic tested in the game (Step 8), through the trainer or directly, with the result and the way for each in the report; the save restored; anything started for the test closed. `none` → not tested again
 15. On the maintainer's machine: helpers and docs fixed where the session showed them falling short; an unusual game has its `docs/game_specifics/` notes. In a clone: the shared files left as they were, and any local change to them mentioned in the report
