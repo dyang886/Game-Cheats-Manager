@@ -64,4 +64,24 @@ void register_cheats(TrainerUI &ui)
         { return t.freeCrafting(enable, message); },
         "Free Crafting Info"
     );
+
+    ui.toggle(
+        "Instant Recruit Ally",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.instantRecruitAlly(enable, message); },
+        "Instant Recruit Ally Info"
+    );
+
+    ui.toggle(
+        "Force Sex Button",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.forceSexButton(enable, message); },
+        "Force Sex Button Info"
+    );
+
+    ui.toggle(
+        "Always Day",
+        [](Trainer &t, bool enable, const Value &, std::string &message)
+        { return t.alwaysDay(enable, message); }
+    );
 }

@@ -23,7 +23,12 @@
         "Set Status Points Info": "With an ally's status page open, sets that ally's points instead of yours",
         "Set Skill Points": "Set Skill Points",
         "Free Crafting": "Free Crafting",
-        "Free Crafting Info": "No materials or workbench needed: the bag's crafting list shows every recipe, except those a quest has yet to unlock"
+        "Free Crafting Info": "No materials or workbench needed: the bag's crafting list shows every recipe, except those a quest has yet to unlock",
+        "Instant Recruit Ally": "Instant Recruit Ally",
+        "Instant Recruit Ally Info": "click a downed or dead recruitable NPC of any age to revive and recruit them",
+        "Force Sex Button": "Force Sex Button",
+        "Force Sex Button Info": "Unlocks the Sex button in the Talk menu when story progress blocks an otherwise compatible adult pair",
+        "Always Day": "Always Day"
     },
     "zh_CN": {
         "Mad Island Trainer": "《疯狂岛》修改器",
@@ -49,6 +54,11 @@
         "Set Status Points Info": "打开同伴的状态页面时，设置的是该同伴的点数",
         "Set Skill Points": "设置技能点数",
         "Free Crafting": "免费生产",
-        "Free Crafting Info": "无需材料和工作台：背包的生产列表会显示所有配方，尚未由任务解锁的除外"
+        "Free Crafting Info": "无需材料和工作台：背包的生产列表会显示所有配方，尚未由任务解锁的除外",
+        "Instant Recruit Ally": "立即招募同伴",
+        "Instant Recruit Ally Info": "点击昏迷或死亡的任意年龄可招募 NPC，即可救醒或复活并招为同伴",
+        "Force Sex Button": "强制显示“勾引”按钮",
+        "Force Sex Button Info": "解除谈话菜单中“勾引”按钮的剧情限制，仅适用于游戏支持的成年角色组合",
+        "Always Day": "永远白天"
     }
 }

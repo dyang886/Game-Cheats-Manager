@@ -24,6 +24,10 @@
       <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="spine-unity">
+      <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/spine-unity.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Assembly-CSharp">
       <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/Assembly-CSharp.dll</HintPath>
       <Private>false</Private>

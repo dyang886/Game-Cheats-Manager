@@ -59,4 +59,19 @@ public:
     {
         return invokeCheat("SetFreeCrafting", {enable}, message);
     }
+
+    bool instantRecruitAlly(bool enable, std::string &message)
+    {
+        return invokeCheat("SetInstantRecruitAlly", {enable}, message);
+    }
+
+    bool forceSexButton(bool enable, std::string &message)
+    {
+        return invokeCheat("SetForceSexButton", {enable}, message);
+    }
+
+    bool alwaysDay(bool enable, std::string &message)
+    {
+        return invokeCheat("SetAlwaysDay", {enable}, message);
+    }
 };

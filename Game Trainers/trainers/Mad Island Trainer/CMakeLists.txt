@@ -3,5 +3,5 @@ add_trainer(
     RUNTIME         mono
     DATE            "2026.12.29"
     GAME_VERSION    "2026.12.25"
-    TRAINER_VERSION "1.0"
+    TRAINER_VERSION "2.0"
 )

@@ -1,7 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using MadIsland.FreeMode;
 using UnityEngine;
+using UnityEngine.UI;
 
 public static partial class GCMInjection
 {
@@ -17,6 +20,9 @@ public static partial class GCMInjection
     private static float damageMultiplier = 1f;
     private static bool durabilityEnabled;
     private static bool freeCraftingEnabled;
+    private static bool instantRecruitAllyEnabled;
+    private static bool forceSexButtonEnabled;
+    private static bool alwaysDayEnabled;
 
     private static ManagersScript managers;
 
@@ -54,6 +60,15 @@ public static partial class GCMInjection
     static partial void LateTick()
     {
         ManagersScript mn = LoadedGame();
+        if (alwaysDayEnabled)
+            HoldAlwaysDay(mn);
+
+        if (instantRecruitAllyEnabled)
+            RecruitSelectedNPC(mn);
+
+        if (forceSexButtonEnabled)
+            HoldSexButton(mn);
+
         if (mn == null)
             return;
 
@@ -183,6 +198,39 @@ public static partial class GCMInjection
             freeCraftingEnabled = enabled;
             if (!enabled)
                 ReleaseFreeCrafting();
+            return null;
+        });
+    }
+
+    public static string SetInstantRecruitAlly(bool enabled)
+    {
+        return RunCheat(() =>
+        {
+            instantRecruitAllyEnabled = enabled;
+            if (!enabled)
+                searchedNPC = null;
+            return null;
+        });
+    }
+
+    public static string SetForceSexButton(bool enabled)
+    {
+        return RunCheat(() =>
+        {
+            forceSexButtonEnabled = enabled;
+            if (!enabled)
+                ReleaseSexButton(LoadedGame());
+            return null;
+        });
+    }
+
+    public static string SetAlwaysDay(bool enabled)
+    {
+        return RunCheat(() =>
+        {
+            alwaysDayEnabled = enabled;
+            if (!enabled)
+                ReleaseAlwaysDay(LoadedGame());
             return null;
         });
     }
@@ -461,6 +509,343 @@ public static partial class GCMInjection
     {
         if (mn.uiMN.statusPanel.activeInHierarchy)
             mn.skillMN.PointChange(StatusPageCharacter(mn));
+    }
+
+    // ============================================================
+    // Always Day
+    // ============================================================
+
+    private static GameManager daylightGame;
+
+    private static void HoldAlwaysDay(ManagersScript mn)
+    {
+        GameManager game = mn != null ? mn.gameMN : null;
+        if (game == null || !game.dayLightable || game.tmpStage != 0 || GameManager.nowEvent
+            || FreeDungeonRuntime.LocalEnvironment(game) || game.dayColor == null || game.dayColor.Length < 4)
+        {
+            ReleaseAlwaysDay(mn);
+            return;
+        }
+
+        // Only the sun, HUD and ambient phase see noon. FixedUpdate and saves still
+        // see the actual clock, including the scheduled work and day rollover times.
+        daylightGame = game;
+        float time = game.tmpDayTime;
+        try
+        {
+            game.tmpDayTime = game.dayTime * 0.5f;
+            if (game.ambient != GameManager.Ambient.Noon)
+                game.AmbientCheck();
+            game.DayLightChange();
+        }
+        finally
+        {
+            game.tmpDayTime = time;
+        }
+
+        // AmbientColor cancels the game's transition, which can repeat scheduled
+        // checks throughout the same minute. Let the transition run behind the override.
+        Color noon = game.dayColor[(int)GameManager.Ambient.Noon];
+        if (RenderSettings.ambientLight != noon)
+            RenderSettings.ambientLight = noon;
+    }
+
+    private static void ReleaseAlwaysDay(ManagersScript mn)
+    {
+        GameManager game = daylightGame;
+        daylightGame = null;
+        if (game == null || mn == null || mn.gameMN != game || game.ambient != GameManager.Ambient.Noon)
+            return;
+
+        int phase = game.AmbientCheck();
+        game.DayLightChange();
+        // A stage or cutscene may already have installed its own lighting.
+        if (game.dayColor != null && game.dayColor.Length >= 4
+            && RenderSettings.ambientLight == game.dayColor[(int)GameManager.Ambient.Noon])
+            RenderSettings.ambientLight = game.dayColor[phase];
+    }
+
+    // ============================================================
+    // Instant Recruit Ally
+    // ============================================================
+
+    private const float RecruitAffection = 100f; // LoveChange has no cap. Preserve higher values.
+    private static CommonStates searchedNPC;
+
+    /// <summary>
+    /// PlayerMove.SearchNPC opens the search panel for the downed NPC the player selected.
+    /// The combat HUD can still be showing a completely different character.
+    /// </summary>
+    private static void RecruitSelectedNPC(ManagersScript mn)
+    {
+        PlayerMove player = mn != null ? mn.gameMN.pMove : null;
+        CommonStates target = player != null ? player.searchNPC : null;
+        if (target == null || mn.gameMN.menuNPC != target || mn.uiMN.npcSearchPanel == null
+            || !mn.uiMN.npcSearchPanel.activeInHierarchy)
+        {
+            searchedNPC = null;
+            return;
+        }
+
+        // Process the clicked NPC only once, after the game finishes loading its inventory.
+        if (target == searchedNPC || mn.inventory.lockSubInventory || !mn.inventory.subInventory.activeSelf)
+            return;
+        searchedNPC = target;
+
+        // CarriableNPCCheck also accepts wildlife. Use the game's NPC category to
+        // distinguish recruitable characters from animals, independent of age.
+        NPCMove move = target.nMove;
+        if (target.dead != 1 || (target.life > 0.0 && target.faint > 0.0)
+            || target.maxLife <= 0.0
+            || target.employ != CommonStates.Employ.None || target.sex != CommonStates.SexState.None
+            || move == null || !move.isActiveAndEnabled || move.actType != NPCMove.ActType.Dead
+            || move.npcType == NPCMove.NPCType.Event || !mn.npcMN.CarriableNPCCheck(target.npcID)
+            || mn.npcMN.CheckNPCSize(mn.itemMN.NPCIDToItem(target.npcID)) != BreedInfo.TrapType.NPC
+            || GameManager.nowEvent || GameManager.eventBattle || FreeCoopSession.NetworkScene(mn.gameMN))
+            return;
+
+        CommonStates actor = mn.gameMN.CurrentPlayer;
+        if (actor == null || actor == target || actor.dead != 0)
+            return;
+
+        // NPCtoFriend registers the original NPC in the roster, map and save. Free Mode
+        // assigns its own persistent identity and can refuse when there is no room.
+        NPCMove.PatrolState patrol = move.patrolState;
+        if (target.friendID < 10 && !FreeModeScene.IsFreeMode(mn.gameMN))
+            target.friendID = mn.npcMN.CreateFriendID();
+        mn.npcMN.NPCtoFriend(target.gameObject);
+        RestoreRecruit(mn, target);
+        if (!mn.npcMN.IsActiveFriend(target))
+        {
+            // A full roster still allows recovery. Never replay the click on a non-ally.
+            mn.inventory.SubInventoryVisible();
+            return;
+        }
+
+        // Some recruitable NPCs also spawn through AnimalSpawn. Map cleanup destroys
+        // anyone left in its wild spawn list, even after they have joined the roster.
+        mn.npcMN.animalList?.Remove(target);
+        if (patrol != NPCMove.PatrolState.None)
+            LeaveEnemyGroup(mn.npcMN, target);
+        move.tmpEnemy = null;
+        move.target = null;
+        move.territory = move.preTerritory = target.transform.position;
+        move.territoryRad = 0f;
+        move.fixedHouseID = target.houseID;
+
+        bool adult = target.age == 0 ? mn.itemMN.IsAdultNPC(target.npcID) : target.age >= 18;
+        if (adult && mn.npcMN.EnableLove(target))
+        {
+            if (target.lovers == null)
+                target.lovers = new List<CommonStates.Lovers>();
+            int index = mn.npcMN.GetLoversID(target, actor.friendID);
+            float affection = index < 0 ? 0f : target.lovers[index].love;
+            if (affection < RecruitAffection)
+                target.LoveChange(actor, RecruitAffection - affection);
+        }
+
+        mn.uiMN.FriendStatusChange(target, true);
+        player.StartCoroutine(OpenRecruitedAlly(mn, player, target));
+    }
+
+    private static void RestoreRecruit(ManagersScript mn, CommonStates target)
+    {
+        // Both lethal damage and a knockout run NPCMove.Dead. Leaving that state lets
+        // the game clear the downed flag and restore collision and movement.
+        target.life = target.maxLife;
+        if (target.maxFaint > 0.0)
+            target.faint = target.maxFaint;
+        if (target.maxFood > 0f)
+            target.food = target.maxFood;
+        if (target.maxWater > 0f)
+            target.water = target.maxWater;
+        target.MoralChange(100f - target.moral);
+        target.nMove.actType = NPCMove.ActType.Idle;
+
+        // A lethal hit can also remove body parts. Rebuild the same NPC's appearance.
+        if (target.dissect != null && target.IsDissected())
+        {
+            Array.Clear(target.dissect, 0, target.dissect.Length);
+            if (target.anim != null && target.anim.Skeleton != null)
+            {
+                target.anim.Skeleton.SetSlotsToSetupPose();
+                mn.randChar.LoadNPC(target);
+                mn.randChar.VisibleAllEquip(target);
+            }
+        }
+    }
+
+    private static IEnumerator OpenRecruitedAlly(ManagersScript mn, PlayerMove player, CommonStates ally)
+    {
+        // Closing the bag returns the items and clears the clicked collider. Let SearchNPC
+        // finish its cleanup before PlayerMove.InteractAction handles the same click as an ally.
+        GameObject clicked = player.target;
+        mn.inventory.SubInventoryVisible();
+        yield return null;
+        if (player.searchNPC == ally)
+            yield return null;
+
+        if (instantRecruitAllyEnabled && mn != null && mn == LoadedGame() && mn.gameMN.pMove == player
+            && player.controllable && !player.wasd && !player.guard && !player.toolAction
+            && player.target == null && player.searchNPC == null && !mn.gameMN.nowAction
+            && ally != null && clicked != null && clicked.activeInHierarchy && clicked.transform.parent == ally.transform)
+            player.target = clicked;
+    }
+
+    // NPCtoFriend clears patrolState, but the departing group's coroutine still holds the NPC.
+    // Assaults use empty slots. PatrolPointMove expects every entry to be a character.
+    private static void LeaveEnemyGroup(NPCManager npcs, CommonStates target)
+    {
+        CommonStates[] enemies = npcs.assault?.enemies;
+        if (enemies != null)
+        {
+            int index = Array.IndexOf(enemies, target);
+            if (index >= 0)
+                enemies[index] = null;
+        }
+
+        if (npcs.patrolList == null)
+            return;
+
+        foreach (NPCManager.PatrolNPC patrol in npcs.patrolList)
+        {
+            if (patrol?.patroller == null || Array.IndexOf(patrol.patroller, target) < 0)
+                continue;
+
+            List<CommonStates> remaining = new List<CommonStates>(patrol.patroller);
+            remaining.Remove(target);
+            patrol.patroller = remaining.ToArray();
+        }
+    }
+
+    // ============================================================
+    // Force Sex Button
+    // ============================================================
+
+    private const int SexButtonIndex = 11; // UIManager.NPCPanelStateChange, under TalkPanel
+    private static CommonStates invitationActor;
+    private static CommonStates invitationTarget;
+    private static Button forcedSexButton;
+    private static Button.ButtonClickedEvent originalSexClick;
+
+    // NPCManager.SexButton uses the selected protagonist unless the player is controlling an NPC.
+    private static CommonStates InvitationActor(GameManager game)
+    {
+        CommonStates player = game.CurrentPlayer;
+        return game.IsControlledNpc(player) ? player : game.playerCommons[GameManager.selectPlayer];
+    }
+
+    private static bool AdultForInvitation(CommonStates character)
+    {
+        if (character.age != 0)
+            return character.age >= 18;
+
+        // The protagonists and fixed story characters in SexCheck's quest branches have no age field set.
+        switch (character.npcID)
+        {
+            case 0: case 1: case 5: case 6: case 8: case 110: case 115: case 162:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Both the menu and its click handler call SexCheck. Lift the story restriction only during
+    /// those calls, so unrelated game logic and saves always see the player's own setting.
+    /// </summary>
+    private static void WithoutStoryLimit(Action action)
+    {
+        int limit = SaveManager.SaveSettingStatic.sexLimit;
+        try
+        {
+            SaveManager.SaveSettingStatic.sexLimit = 0;
+            action();
+        }
+        finally
+        {
+            SaveManager.SaveSettingStatic.sexLimit = limit;
+        }
+    }
+
+    private static void HoldSexButton(ManagersScript mn)
+    {
+        UIManager ui = mn != null ? mn.uiMN : null;
+        if (ui == null || ui.talkPanel == null || !ui.talkPanel.activeInHierarchy || mn.gameMN.menuNPC == null)
+        {
+            if (invitationTarget != null || forcedSexButton != null)
+                ReleaseSexButton(mn);
+            return;
+        }
+
+        CommonStates actor = InvitationActor(mn.gameMN);
+        CommonStates target = mn.gameMN.menuNPC;
+        if (actor == invitationActor && target == invitationTarget)
+        {
+            if (forcedSexButton != null && !forcedSexButton.gameObject.activeSelf)
+                forcedSexButton.gameObject.SetActive(true);
+            return;
+        }
+
+        ReleaseSexButton(mn);
+        if (actor == null || actor == target)
+            return;
+
+        invitationActor = actor;
+        invitationTarget = target;
+        if (ui.npcPanelState == null || ui.npcPanelState.Length <= SexButtonIndex)
+            return;
+
+        GameObject item = ui.npcPanelState[SexButtonIndex];
+        if (item == null || item.activeSelf || SaveManager.SaveSettingStatic.sexLimit == 0
+            || !AdultForInvitation(actor) || !AdultForInvitation(target) || mn.sexMN.SexCheck(actor, target))
+            return;
+
+        TryShowSexButton(mn, actor, target, item);
+    }
+
+    private static void TryShowSexButton(ManagersScript mn, CommonStates actor, CommonStates target, GameObject item)
+    {
+        bool available = false;
+        WithoutStoryLimit(() => available = mn.sexMN.SexCheck(actor, target));
+        if (!available)
+            return;
+
+        forcedSexButton = item.GetComponent<Button>();
+        if (forcedSexButton == null)
+            return;
+
+        originalSexClick = forcedSexButton.onClick;
+        Button.ButtonClickedEvent click = new Button.ButtonClickedEvent();
+        click.AddListener(() =>
+        {
+            if (forcedSexButton != null && forcedSexButton.onClick == click
+                && mn.gameMN.menuNPC == target && InvitationActor(mn.gameMN) == actor
+                && AdultForInvitation(actor) && AdultForInvitation(target))
+                WithoutStoryLimit(originalSexClick.Invoke);
+        });
+        forcedSexButton.onClick = click;
+        item.SetActive(true);
+    }
+
+    private static void ReleaseSexButton(ManagersScript mn)
+    {
+        if (forcedSexButton != null)
+        {
+            forcedSexButton.onClick = originalSexClick;
+            if (mn == null || mn.gameMN.menuNPC == null)
+                forcedSexButton.gameObject.SetActive(false);
+            else if (mn.gameMN.menuNPC == invitationTarget)
+            {
+                CommonStates actor = InvitationActor(mn.gameMN);
+                bool visible = actor != null && actor != invitationTarget && mn.sexMN.SexCheck(actor, invitationTarget);
+                forcedSexButton.gameObject.SetActive(visible);
+            }
+        }
+        forcedSexButton = null;
+        originalSexClick = null;
+        invitationActor = null;
+        invitationTarget = null;
     }
 
     // ============================================================
