@@ -20,8 +20,8 @@ public static partial class GCMInjection
     private static float damageMultiplier = 1f;
     private static bool durabilityEnabled;
     private static bool freeCraftingEnabled;
-    private static bool instantRecruitAllyEnabled;
-    private static bool forceSexButtonEnabled;
+    private static bool instantReviveAndRecruitEnabled;
+    private static bool forceSexEnabled;
     private static bool alwaysDayEnabled;
 
     private static ManagersScript managers;
@@ -63,20 +63,30 @@ public static partial class GCMInjection
         if (alwaysDayEnabled)
             HoldAlwaysDay(mn);
 
-        if (instantRecruitAllyEnabled)
-            RecruitSelectedNPC(mn);
+        if (instantReviveAndRecruitEnabled)
+            ReviveSelectedTarget(mn);
 
-        if (forceSexButtonEnabled)
+        if (forceSexEnabled)
             HoldSexButton(mn);
 
+        if (pendingPair != null)
+            SelectNpcPair(mn);
+
         if (mn == null)
+        {
+            if (freeShopID >= 0)
+                ReleaseFreeShop();
             return;
+        }
 
         if (godModeEnabled)
             HoldGodMode(mn);
 
         if (freeCraftingEnabled)
+        {
             HoldFreeCrafting(mn);
+            HoldFreeShop(mn);
+        }
     }
 
     // ============================================================
@@ -184,6 +194,71 @@ public static partial class GCMInjection
         });
     }
 
+    public static string SetNpcStats(string affection, string morale, string libido, string pregnancy)
+    {
+        return RunCheat(() =>
+        {
+            ManagersScript mn = LoadedGame();
+            if (mn == null)
+                return "Please load a save first.";
+            if (FreeCoopSession.NetworkScene(mn.gameMN))
+                return "NPC stats can only be edited in single-player.";
+
+            CommonStates target = SelectedLivingNpc(mn);
+            if (target == null)
+                return "Open a living NPC's menu or status page first.";
+
+            if (!ReadStat(affection, -999999, 999999, out int? love)
+                || !ReadStat(morale, -100, 100, out int? mood)
+                || !ReadStat(libido, 0, 100, out int? libidoValue)
+                || !ReadStat(pregnancy, -1, 12, out int? days))
+                return "Enter whole numbers within the allowed ranges.";
+            if (!love.HasValue && !mood.HasValue && !libidoValue.HasValue && !days.HasValue)
+                return "Enter at least one NPC stat.";
+
+            // Check the whole request before changing any of the selected NPC's stats.
+            CommonStates father = null;
+            if (days.HasValue)
+            {
+                if (target.pregnant == null)
+                    return "Pregnancy is unavailable for this NPC.";
+
+                if (days.Value >= 0 && target.pregnant[0] == -1)
+                {
+                    // The game's /preg command uses the male protagonist. Resolve his
+                    // actual friend ID, since Free Mode can replace the player in this slot.
+                    CommonStates[] players = mn.gameMN.playerCommons;
+                    father = players != null && players.Length > 1 ? players[1] : null;
+                    if (father == null || father == target || father.friendID < 0
+                        || mn.npcMN.GetFriend(father.friendID) != father)
+                        return "The male protagonist is unavailable.";
+                }
+            }
+
+            if (love.HasValue)
+            {
+                CommonStates actor = mn.gameMN.CurrentPlayer;
+                if (actor.friendID < 0 || actor.friendID != RelationshipFriendID(mn, actor))
+                    return "Affection is unavailable for this NPC.";
+                if (!SetAffection(mn, target, actor, love.Value))
+                    return "This NPC's relationship list is full.";
+            }
+            if (mood.HasValue)
+            {
+                target.MoralChange(mood.Value - target.moral);
+                mn.uiMN.FriendStatusChange(target, true);
+            }
+            if (libidoValue.HasValue)
+                target.libido = Mathf.Clamp(libidoValue.Value, 0f, target.maxLibido);
+            if (days.HasValue)
+                SetPregnancyDays(mn, target, father, days.Value);
+
+            if (mn.uiMN.statusPanel.activeInHierarchy && target.employ != CommonStates.Employ.None)
+                mn.uiMN.StatusChange(target);
+            return null;
+        });
+    }
+
     public static string SetFreeCrafting(bool enabled)
     {
         return RunCheat(() =>
@@ -202,24 +277,48 @@ public static partial class GCMInjection
         });
     }
 
-    public static string SetInstantRecruitAlly(bool enabled)
+    public static string SetInstantReviveAndRecruit(bool enabled)
     {
         return RunCheat(() =>
         {
-            instantRecruitAllyEnabled = enabled;
+            instantReviveAndRecruitEnabled = enabled;
             if (!enabled)
                 searchedNPC = null;
             return null;
         });
     }
 
-    public static string SetForceSexButton(bool enabled)
+    public static string SetForceSex(bool enabled)
     {
         return RunCheat(() =>
         {
-            forceSexButtonEnabled = enabled;
+            forceSexEnabled = enabled;
             if (!enabled)
                 ReleaseSexButton(LoadedGame());
+            return null;
+        });
+    }
+
+    public static string ForceNpcSex(bool mutualAffection)
+    {
+        // CallOrigin is thread-local. Capture the Apply click before RunCheat queues the selection.
+        ulong origin = CallOrigin();
+        return RunCheat(() =>
+        {
+            pendingPair = null;
+            ManagersScript mn = LoadedGame();
+            if (mn == null)
+                return "Please load a save first.";
+            if (FreeCoopSession.NetworkScene(mn.gameMN))
+                return "NPC pairing is only available in single-player.";
+
+            pendingPair = new NpcPairSelection
+            {
+                origin = origin,
+                game = mn.gameMN,
+                last = SelectedLivingNpc(mn),
+                mutualAffection = mutualAffection
+            };
             return null;
         });
     }
@@ -512,6 +611,82 @@ public static partial class GCMInjection
     }
 
     // ============================================================
+    // Set NPC Stats
+    // ============================================================
+
+    private static CommonStates SelectedLivingNpc(ManagersScript mn)
+    {
+        // Both NPCMenuOpen and the roster's FriendSlot set menuNPC. The search
+        // panel also writes it, and the player's own status page has no NPC.
+        CommonStates target = mn.gameMN.menuNPC;
+        CommonStates actor = mn.gameMN.CurrentPlayer;
+        UIManager ui = mn.uiMN;
+        if (target == null || actor == null || target == actor || target.dead != 0 || target.life <= 0.0
+            || (target.maxFaint > 0.0 && target.faint <= 0.0) || target.sex != CommonStates.SexState.None
+            || (target.nMove != null && target.nMove.actType == NPCMove.ActType.Dead)
+            || ui.npcSearchPanel.activeInHierarchy)
+            return null;
+
+        bool statusOpen = ui.statusPanel.activeInHierarchy && target.employ != CommonStates.Employ.None;
+        return ui.npcPanel.activeInHierarchy || statusOpen ? target : null;
+    }
+
+    private static bool ReadStat(string text, int min, int max, out int? value)
+    {
+        value = null;
+        if (string.IsNullOrEmpty(text))
+            return true;
+        if (!int.TryParse(text, out int number) || number < min || number > max)
+            return false;
+        value = number;
+        return true;
+    }
+
+    private static bool SetAffection(ManagersScript mn, CommonStates target, CommonStates actor, int value)
+    {
+        int index = mn.npcMN.GetLoversID(target, actor.friendID);
+        if (index >= 0)
+        {
+            // A negative LoveChange can lower morale. Keep history and other stats intact.
+            target.lovers[index].love = value;
+            return true;
+        }
+        if (value == 0)
+            return true;
+
+        // Let the game enforce its limit when creating a new relationship.
+        if (target.lovers == null)
+            target.lovers = new List<CommonStates.Lovers>();
+        int count = target.lovers.Count;
+        target.LoveChange(actor, value);
+        return target.lovers.Count > count;
+    }
+
+    private static void SetPregnancyDays(ManagersScript mn, CommonStates target, CommonStates father, int days)
+    {
+        bool wasDue = mn.sexMN.IsDueDate(target);
+        if (days < 0)
+        {
+            if (target.pregnant[0] == -1)
+                return;
+            mn.sexMN.Pregnancy(target, null, false);
+        }
+        else
+        {
+            if (father != null)
+                mn.sexMN.Pregnancy(target, father, true);
+            target.pregnant[1] = days;
+            // The game shows the visible change only at zero days. Delivery
+            // itself stays under the player's control.
+            if (wasDue != (days == 0))
+                mn.randChar.SetPregnantState(target, days == 0, false);
+        }
+        mn.uiMN.FriendHealthCheck(target);
+        if (mn.uiMN.npcPanel.activeInHierarchy && wasDue != mn.sexMN.IsDueDate(target))
+            mn.uiMN.NPCPanelStateChange(target, false);
+    }
+
+    // ============================================================
     // Always Day
     // ============================================================
 
@@ -566,7 +741,7 @@ public static partial class GCMInjection
     }
 
     // ============================================================
-    // Instant Recruit Ally
+    // Instant Revive & Recruit
     // ============================================================
 
     private const float RecruitAffection = 100f; // LoveChange has no cap. Preserve higher values.
@@ -576,7 +751,7 @@ public static partial class GCMInjection
     /// PlayerMove.SearchNPC opens the search panel for the downed NPC the player selected.
     /// The combat HUD can still be showing a completely different character.
     /// </summary>
-    private static void RecruitSelectedNPC(ManagersScript mn)
+    private static void ReviveSelectedTarget(ManagersScript mn)
     {
         PlayerMove player = mn != null ? mn.gameMN.pMove : null;
         CommonStates target = player != null ? player.searchNPC : null;
@@ -592,15 +767,12 @@ public static partial class GCMInjection
             return;
         searchedNPC = target;
 
-        // CarriableNPCCheck also accepts wildlife. Use the game's NPC category to
-        // distinguish recruitable characters from animals, independent of age.
         NPCMove move = target.nMove;
         if (target.dead != 1 || (target.life > 0.0 && target.faint > 0.0)
             || target.maxLife <= 0.0
             || target.employ != CommonStates.Employ.None || target.sex != CommonStates.SexState.None
             || move == null || !move.isActiveAndEnabled || move.actType != NPCMove.ActType.Dead
             || move.npcType == NPCMove.NPCType.Event || !mn.npcMN.CarriableNPCCheck(target.npcID)
-            || mn.npcMN.CheckNPCSize(mn.itemMN.NPCIDToItem(target.npcID)) != BreedInfo.TrapType.NPC
             || GameManager.nowEvent || GameManager.eventBattle || FreeCoopSession.NetworkScene(mn.gameMN))
             return;
 
@@ -608,16 +780,28 @@ public static partial class GCMInjection
         if (actor == null || actor == target || actor.dead != 0)
             return;
 
-        // NPCtoFriend registers the original NPC in the roster, map and save. Free Mode
-        // assigns its own persistent identity and can refuse when there is no room.
+        string itemKey = mn.itemMN.NPCIDToItem(target.npcID);
+        bool animal = itemKey.StartsWith("animal_", StringComparison.Ordinal);
+        BreedInfo.TrapType size = mn.npcMN.CheckNPCSize(itemKey);
+        if (!animal && size != BreedInfo.TrapType.NPC)
+            return;
+
+        // Taming ends in the same NPCtoFriend call as recruiting a person. Keep
+        // the selected animal and skip the enclosure and inventory steps.
         NPCMove.PatrolState patrol = move.patrolState;
-        if (target.friendID < 10 && !FreeModeScene.IsFreeMode(mn.gameMN))
-            target.friendID = mn.npcMN.CreateFriendID();
-        mn.npcMN.NPCtoFriend(target.gameObject);
-        RestoreRecruit(mn, target);
+        if (!animal || CanTameAnimal(mn.itemMN, itemKey, size))
+        {
+            // Free Mode assigns its own persistent identity and can refuse a full roster.
+            if (target.friendID < 10 && !FreeModeScene.IsFreeMode(mn.gameMN))
+                target.friendID = mn.npcMN.CreateFriendID();
+            mn.npcMN.NPCtoFriend(target.gameObject);
+        }
+
+        Revive(mn, target);
         if (!mn.npcMN.IsActiveFriend(target))
         {
-            // A full roster still allows recovery. Never replay the click on a non-ally.
+            // A full roster or an unsupported species still gets revived. Replaying
+            // the click while the target is wild would attack it again.
             mn.inventory.SubInventoryVisible();
             return;
         }
@@ -633,22 +817,29 @@ public static partial class GCMInjection
         move.territoryRad = 0f;
         move.fixedHouseID = target.houseID;
 
-        bool adult = target.age == 0 ? mn.itemMN.IsAdultNPC(target.npcID) : target.age >= 18;
-        if (adult && mn.npcMN.EnableLove(target))
-        {
-            if (target.lovers == null)
-                target.lovers = new List<CommonStates.Lovers>();
-            int index = mn.npcMN.GetLoversID(target, actor.friendID);
-            float affection = index < 0 ? 0f : target.lovers[index].love;
-            if (affection < RecruitAffection)
-                target.LoveChange(actor, RecruitAffection - affection);
-        }
+        if (target.lovers == null)
+            target.lovers = new List<CommonStates.Lovers>();
+        int index = mn.npcMN.GetLoversID(target, actor.friendID);
+        float affection = index < 0 ? 0f : target.lovers[index].love;
+        if (affection < RecruitAffection)
+            target.LoveChange(actor, RecruitAffection - affection);
 
         mn.uiMN.FriendStatusChange(target, true);
         player.StartCoroutine(OpenRecruitedAlly(mn, player, target));
     }
 
-    private static void RestoreRecruit(ManagersScript mn, CommonStates target)
+    private static bool CanTameAnimal(ItemManager items, string itemKey, BreedInfo.TrapType size)
+    {
+        // PetCheck requires a matching fence, and using the animal item must
+        // lead to SummonNPC. Some wildlife can only be picked up as resources.
+        if (size != BreedInfo.TrapType.Small && size != BreedInfo.TrapType.Medium && size != BreedInfo.TrapType.Large)
+            return false;
+
+        ItemData item = items.FindItem(itemKey);
+        return item != null && item.itemType == ItemData.ItemType.Animal && item.toolType == ItemData.ToolType.Animal;
+    }
+
+    private static void Revive(ManagersScript mn, CommonStates target)
     {
         // Both lethal damage and a knockout run NPCMove.Dead. Leaving that state lets
         // the game clear the downed flag and restore collision and movement.
@@ -685,7 +876,7 @@ public static partial class GCMInjection
         if (player.searchNPC == ally)
             yield return null;
 
-        if (instantRecruitAllyEnabled && mn != null && mn == LoadedGame() && mn.gameMN.pMove == player
+        if (instantReviveAndRecruitEnabled && mn != null && mn == LoadedGame() && mn.gameMN.pMove == player
             && player.controllable && !player.wasd && !player.guard && !player.toolAction
             && player.target == null && player.searchNPC == null && !mn.gameMN.nowAction
             && ally != null && clicked != null && clicked.activeInHierarchy && clicked.transform.parent == ally.transform)
@@ -727,6 +918,7 @@ public static partial class GCMInjection
     private static CommonStates invitationTarget;
     private static Button forcedSexButton;
     private static Button.ButtonClickedEvent originalSexClick;
+    private static Button.ButtonClickedEvent invitationClick;
 
     // NPCManager.SexButton uses the selected protagonist unless the player is controlling an NPC.
     private static CommonStates InvitationActor(GameManager game)
@@ -735,32 +927,19 @@ public static partial class GCMInjection
         return game.IsControlledNpc(player) ? player : game.playerCommons[GameManager.selectPlayer];
     }
 
-    private static bool AdultForInvitation(CommonStates character)
+    private static bool TryInvitation(ManagersScript mn, CommonStates actor, CommonStates target,
+        Button.ButtonClickedEvent click = null)
     {
-        if (character.age != 0)
-            return character.age >= 18;
+        if (actor == null || target == null || actor == target)
+            return false;
 
-        // The protagonists and fixed story characters in SexCheck's quest branches have no age field set.
-        switch (character.npcID)
-        {
-            case 0: case 1: case 5: case 6: case 8: case 110: case 115: case 162:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Both the menu and its click handler call SexCheck. Lift the story restriction only during
-    /// those calls, so unrelated game logic and saves always see the player's own setting.
-    /// </summary>
-    private static void WithoutStoryLimit(Action action)
-    {
         int limit = SaveManager.SaveSettingStatic.sexLimit;
         try
         {
             SaveManager.SaveSettingStatic.sexLimit = 0;
-            action();
+            if (click != null)
+                InvokeInvitation(mn, actor, target, click);
+            return true;
         }
         finally
         {
@@ -771,81 +950,242 @@ public static partial class GCMInjection
     private static void HoldSexButton(ManagersScript mn)
     {
         UIManager ui = mn != null ? mn.uiMN : null;
-        if (ui == null || ui.talkPanel == null || !ui.talkPanel.activeInHierarchy || mn.gameMN.menuNPC == null)
+        if (ui == null || ui.talkPanel == null || !ui.talkPanel.activeInHierarchy || mn.gameMN.menuNPC == null
+            || ui.npcPanelState == null || ui.npcPanelState.Length <= SexButtonIndex)
         {
-            if (invitationTarget != null || forcedSexButton != null)
-                ReleaseSexButton(mn);
+            ReleaseSexButton(mn);
             return;
         }
 
         CommonStates actor = InvitationActor(mn.gameMN);
         CommonStates target = mn.gameMN.menuNPC;
-        if (actor == invitationActor && target == invitationTarget)
+        GameObject item = ui.npcPanelState[SexButtonIndex];
+        if (item == null || !TryInvitation(mn, actor, target))
         {
-            if (forcedSexButton != null && !forcedSexButton.gameObject.activeSelf)
-                forcedSexButton.gameObject.SetActive(true);
+            ReleaseSexButton(mn);
             return;
         }
 
-        ReleaseSexButton(mn);
-        if (actor == null || actor == target)
-            return;
-
-        invitationActor = actor;
-        invitationTarget = target;
-        if (ui.npcPanelState == null || ui.npcPanelState.Length <= SexButtonIndex)
-            return;
-
-        GameObject item = ui.npcPanelState[SexButtonIndex];
-        if (item == null || item.activeSelf || SaveManager.SaveSettingStatic.sexLimit == 0
-            || !AdultForInvitation(actor) || !AdultForInvitation(target) || mn.sexMN.SexCheck(actor, target))
-            return;
-
-        TryShowSexButton(mn, actor, target, item);
+        // Reuse the listener, not the eligibility result. The NPC's state or the
+        // underlying button can change while the same conversation stays open.
+        if (actor != invitationActor || target != invitationTarget || forcedSexButton == null
+            || forcedSexButton.gameObject != item || forcedSexButton.onClick != invitationClick)
+        {
+            ReleaseSexButton(mn);
+            OverrideSexButton(mn, actor, target, item);
+        }
+        if (forcedSexButton != null && !item.activeSelf)
+            item.SetActive(true);
     }
 
-    private static void TryShowSexButton(ManagersScript mn, CommonStates actor, CommonStates target, GameObject item)
+    private static void OverrideSexButton(ManagersScript mn, CommonStates actor, CommonStates target, GameObject item)
     {
-        bool available = false;
-        WithoutStoryLimit(() => available = mn.sexMN.SexCheck(actor, target));
-        if (!available)
-            return;
-
         forcedSexButton = item.GetComponent<Button>();
         if (forcedSexButton == null)
             return;
 
+        invitationActor = actor;
+        invitationTarget = target;
         originalSexClick = forcedSexButton.onClick;
         Button.ButtonClickedEvent click = new Button.ButtonClickedEvent();
         click.AddListener(() =>
         {
-            if (forcedSexButton != null && forcedSexButton.onClick == click
-                && mn.gameMN.menuNPC == target && InvitationActor(mn.gameMN) == actor
-                && AdultForInvitation(actor) && AdultForInvitation(target))
-                WithoutStoryLimit(originalSexClick.Invoke);
+            if (forceSexEnabled && forcedSexButton != null && forcedSexButton.onClick == click
+                && mn.uiMN.talkPanel.activeInHierarchy
+                && mn.gameMN.menuNPC == target && InvitationActor(mn.gameMN) == actor)
+                TryInvitation(mn, actor, target, originalSexClick);
         });
+        invitationClick = click;
         forcedSexButton.onClick = click;
-        item.SetActive(true);
+    }
+
+    private static int RelationshipFriendID(ManagersScript mn, CommonStates actor)
+    {
+        // Use the same identity as NPCManager.GetLoveValue, including solo Free Mode.
+        return mn.gameMN.IsControlledNpc(actor) ? actor.friendID
+            : FreePersonRuntime.LocalFriend(mn.npcMN, GameManager.selectPlayer);
+    }
+
+    private static void InvokeInvitation(ManagersScript mn, CommonStates actor, CommonStates target,
+        Button.ButtonClickedEvent click)
+    {
+        // Both SexButton and the invitation dialogue check for more than 50 affection.
+        int friendID = RelationshipFriendID(mn, actor);
+        List<CommonStates.Lovers> original = target.lovers;
+        int index = mn.npcMN.GetLoversID(target, friendID);
+        if (index >= 0 && original[index].love > 50f)
+        {
+            click.Invoke();
+            return;
+        }
+
+        // Give only this click a temporary relationship entry. The saved list and its
+        // individual entries stay intact, including when the original listener throws.
+        var temporary = original == null ? new List<CommonStates.Lovers>() : new List<CommonStates.Lovers>(original);
+        var entry = new CommonStates.Lovers { friendID = friendID, love = 51f };
+        if (index < 0)
+            temporary.Add(entry);
+        else
+            temporary[index] = entry;
+
+        try
+        {
+            target.lovers = temporary;
+            click.Invoke();
+        }
+        finally
+        {
+            target.lovers = original;
+        }
     }
 
     private static void ReleaseSexButton(ManagersScript mn)
     {
-        if (forcedSexButton != null)
+        // If the game replaced the listener, leave the replacement in place.
+        if (forcedSexButton != null && forcedSexButton.onClick == invitationClick)
         {
             forcedSexButton.onClick = originalSexClick;
-            if (mn == null || mn.gameMN.menuNPC == null)
-                forcedSexButton.gameObject.SetActive(false);
-            else if (mn.gameMN.menuNPC == invitationTarget)
-            {
-                CommonStates actor = InvitationActor(mn.gameMN);
-                bool visible = actor != null && actor != invitationTarget && mn.sexMN.SexCheck(actor, invitationTarget);
-                forcedSexButton.gameObject.SetActive(visible);
-            }
+            CommonStates target = mn != null ? mn.gameMN.menuNPC : null;
+            CommonStates actor = target != null ? InvitationActor(mn.gameMN) : null;
+            forcedSexButton.gameObject.SetActive(actor != null && actor != target && mn.sexMN.SexCheck(actor, target));
         }
         forcedSexButton = null;
         originalSexClick = null;
+        invitationClick = null;
         invitationActor = null;
         invitationTarget = null;
+    }
+
+    // ============================================================
+    // Force NPC Sex
+    // ============================================================
+
+    private sealed class NpcPairSelection
+    {
+        public ulong origin;
+        public GameManager game;
+        public CommonStates last;
+        public CommonStates first;
+        public bool mutualAffection;
+    }
+
+    private static NpcPairSelection pendingPair;
+
+    private static bool AvailablePartner(ManagersScript mn, CommonStates npc)
+    {
+        NPCMove move = npc.nMove;
+        return npc != mn.gameMN.CurrentPlayer && !mn.gameMN.IsPreparingControlledCharacter(npc)
+            && npc.dead == 0 && npc.life > 0 && npc.faint > 0 && npc.sex == CommonStates.SexState.None
+            && move != null && move.isActiveAndEnabled && move.SexableNPC() && move.tmpEnemy == null
+            && move.actType != NPCMove.ActType.Dead && move.npcType != NPCMove.NPCType.Event
+            && mn.npcMN.IsActiveFriend(npc) && npc.friendID >= 0 && mn.npcMN.GetFriend(npc.friendID) == npc;
+    }
+
+    private static void SelectNpcPair(ManagersScript mn)
+    {
+        NpcPairSelection request = pendingPair;
+        if (mn == null || mn.gameMN != request.game || FreeCoopSession.NetworkScene(mn.gameMN)
+            || Input.GetKeyDown(KeyCode.Backspace) || GameManager.nowEvent)
+        {
+            pendingPair = null;
+            return;
+        }
+
+        // NPC menus and roster clicks both select menuNPC. An already open panel isn't a new click.
+        CommonStates next = SelectedLivingNpc(mn);
+        if (next == request.last)
+            return;
+        request.last = next;
+        if (next == null || next == request.first)
+            return;
+
+        CommonStates first = request.first;
+        bool pickingFirst = ReferenceEquals(first, null);
+        if (!AvailablePartner(mn, next) || (!pickingFirst && !AvailablePartner(mn, first)))
+        {
+            pendingPair = null;
+            WriteFailure(request.origin, "Choose two available allies.");
+            return;
+        }
+
+        // Let PlayerMove.CheckNPC close the clicked ally's bag before the next selection.
+        PlayerMove player = mn.gameMN.pMove;
+        if (mn.uiMN.npcPanel.activeInHierarchy && !mn.inventory.lockSubInventory && player != null && player.target != null
+            && player.target.transform.parent == next.transform)
+            player.target = null;
+
+        if (pickingFirst)
+        {
+            request.first = next;
+            return;
+        }
+
+        pendingPair = null;
+        if (request.mutualAffection && (!HasRelationshipSlot(mn, first, next) || !HasRelationshipSlot(mn, next, first)))
+        {
+            WriteFailure(request.origin, "This NPC's relationship list is full.");
+            return;
+        }
+        mn.sexMN.StartCoroutine(PairNpcs(mn, request, next));
+    }
+
+    private static bool HasRelationshipSlot(ManagersScript mn, CommonStates npc, CommonStates partner)
+    {
+        // CommonStates.LoveChange limits NPCs to 200 entries. Check both before changing either.
+        return npc.lovers == null || npc.lovers.Count < 200 || mn.npcMN.GetLoversID(npc, partner.friendID) >= 0;
+    }
+
+    private static IEnumerator PairNpcs(ManagersScript mn, NpcPairSelection request, CommonStates second)
+    {
+        CommonStates first = request.first;
+        // CommonSexNPC needs a destination with a "pos" child. If no bed is nearby, meet at
+        // the first ally's position without adding furniture to the map or the save.
+        SexPlace place = mn.npcMN.FindSexPlaceListed(first, 10f);
+        GameObject temporary = null;
+        bool started = false;
+        try
+        {
+            if (place == null)
+            {
+                temporary = new GameObject("GCM NPC meeting point");
+                temporary.transform.position = first.transform.position;
+                new GameObject("pos").transform.SetParent(temporary.transform, false);
+                place = temporary.AddComponent<SexPlace>();
+            }
+
+            first.lovers ??= new List<CommonStates.Lovers>();
+            second.lovers ??= new List<CommonStates.Lovers>();
+            IEnumerator action = mn.sexMN.CommonSexNPC(first, second, place);
+            while (action.MoveNext())
+            {
+                // The game assigns user only after both arrive and it finds a supported animation.
+                if (!started && place != null && place.user != null)
+                {
+                    started = true;
+                    if (request.mutualAffection)
+                        SetMutualAffection(mn, first, second);
+                }
+                yield return action.Current;
+            }
+        }
+        finally
+        {
+            if (temporary != null)
+                UnityEngine.Object.Destroy(temporary);
+        }
+
+        if (mn == null || mn != LoadedGame() || first == null || second == null)
+            yield break;
+        if (!started)
+            WriteFailure(request.origin, "The pair couldn't start.");
+        else if (request.mutualAffection)
+            SetMutualAffection(mn, first, second); // CommonSexNPC adds 10 on completion.
+    }
+
+    private static void SetMutualAffection(ManagersScript mn, CommonStates first, CommonStates second)
+    {
+        SetAffection(mn, first, second, 100);
+        SetAffection(mn, second, first, 100);
     }
 
     // ============================================================
@@ -1011,6 +1351,7 @@ public static partial class GCMInjection
     private static void ReleaseFreeCrafting()
     {
         ReleaseCreative();
+        ReleaseFreeShop();
         givenRows.Clear();
 
         ManagersScript mn = LoadedGame();
@@ -1020,5 +1361,99 @@ public static partial class GCMInjection
         // The game's own list, and which of it the materials at hand are enough for.
         refreshCraftRows.Invoke(mn.inventory, new object[] { true });
         CheckMaterials(mn.inventory);
+    }
+
+    // ============================================================
+    // Free Crafting — NPC shops
+    // ============================================================
+
+    private static ShopManager freeShop;
+    private static int freeShopID = -1;
+    private static readonly List<(Button button, Button.ButtonClickedEvent original, Button.ButtonClickedEvent free)>
+        shopButtons = new List<(Button, Button.ButtonClickedEvent, Button.ButtonClickedEvent)>();
+
+    private static void HoldFreeShop(ManagersScript mn)
+    {
+        ShopManager shop = mn.shop;
+        if (shop == null || mn.uiMN.shopPanel == null || !mn.uiMN.shopPanel.activeInHierarchy
+            || shop.activeShopID < 0 || shop.activeShopID >= shop.shops.Length || FreeCoopSession.NetworkScene(mn.gameMN))
+        {
+            if (freeShopID >= 0)
+                ReleaseFreeShop();
+            return;
+        }
+
+        if (freeShop != shop || freeShopID != shop.activeShopID)
+            BindFreeShop(mn, shop);
+
+        // ShopLoad can refresh prices even if the same merchant stays open.
+        foreach (var entry in shopButtons)
+        {
+            Button button = entry.button;
+            if (button != null && button.onClick == entry.free && !button.interactable)
+            {
+                button.interactable = true;
+                button.GetComponent<Image>().color = Color.white;
+            }
+        }
+    }
+
+    private static void BindFreeShop(ManagersScript mn, ShopManager shop)
+    {
+        ReleaseFreeShop();
+        freeShop = shop;
+        freeShopID = shop.activeShopID;
+        ItemData[] products = shop.shops[freeShopID].shopItems;
+        for (int i = 0; i < products.Length && i < shop.shopSlot.Length; i++)
+        {
+            ItemSlot slot = shop.shopSlot[i];
+            ItemData item = products[i];
+            if (slot == null || !slot.gameObject.activeSelf || item == null)
+                continue;
+
+            CraftInfo recipe = item.GetComponent<CraftInfo>();
+            if (!shop.HasTradeMaterials(recipe, true))
+                continue;
+
+            // Creative mode passes the price check but TradeItem still takes any materials
+            // the player has. Replace only the purchase click, leaving prices and stock intact.
+            Button button = slot.GetComponent<Button>();
+            var click = new Button.ButtonClickedEvent();
+            click.AddListener(() => FreePurchase(mn, slot, item, recipe));
+            shopButtons.Add((button, button.onClick, click));
+            button.onClick = click;
+        }
+    }
+
+    private static void FreePurchase(ManagersScript mn, ItemSlot slot, ItemData item, CraftInfo recipe)
+    {
+        if (!freeCraftingEnabled || mn == null || mn != LoadedGame() || mn.shop != freeShop
+            || mn.shop.activeShopID != freeShopID || !slot.gameObject.activeInHierarchy
+            || mn.inventory.hoverSlot.gameObject.activeSelf || FreeCoopSession.NetworkScene(mn.gameMN))
+            return;
+
+        // TradeItem interprets fractional prices as a bundle. Keep ItemSlot's Shift-click
+        // behavior and let GetItem handle stacking, inventory capacity and overflow.
+        int count = 1;
+        foreach (CraftInfo.Required price in recipe.shopTrade)
+            if (price.count < 1f)
+                count = (int)(1f / price.count);
+
+        int trades = Input.GetKey(KeyCode.LeftShift) ? 10 : 1;
+        for (int i = 0; i < trades; i++)
+            mn.itemMN.GetItem(item, count);
+        mn.npcMN.CarryWeightCheck();
+    }
+
+    private static void ReleaseFreeShop()
+    {
+        foreach (var entry in shopButtons)
+            if (entry.button != null && entry.button.onClick == entry.free)
+                entry.button.onClick = entry.original;
+        shopButtons.Clear();
+        if (freeShop != null)
+            freeShop.TradableCheck();
+        freeShop = null;
+        freeShopID = -1;
     }
 }

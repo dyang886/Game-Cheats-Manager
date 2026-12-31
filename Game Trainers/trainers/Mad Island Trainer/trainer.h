@@ -55,19 +55,37 @@ public:
         return invokeCheat("SetSkillPoints", {points}, message);
     }
 
+    // Pass the text through so a blank field stays distinct from an explicit zero.
+    bool setNpcStats(const std::string &affection, const std::string &morale, const std::string &libido,
+                     const std::string &pregnancy, std::string &message)
+    {
+        return invokeCheat("SetNpcStats", {affection, morale, libido, pregnancy}, message);
+    }
+
+    bool pregnancyList(std::string &rows, std::string &)
+    {
+        rows = "-1>Not pregnant\n12>New pregnancy\n9>25%\n6>50%\n3>75%\n0>Ready for delivery\n";
+        return true;
+    }
+
     bool freeCrafting(bool enable, std::string &message)
     {
         return invokeCheat("SetFreeCrafting", {enable}, message);
     }
 
-    bool instantRecruitAlly(bool enable, std::string &message)
+    bool instantReviveAndRecruit(bool enable, std::string &message)
     {
-        return invokeCheat("SetInstantRecruitAlly", {enable}, message);
+        return invokeCheat("SetInstantReviveAndRecruit", {enable}, message);
     }
 
-    bool forceSexButton(bool enable, std::string &message)
+    bool forceSex(bool enable, std::string &message)
     {
-        return invokeCheat("SetForceSexButton", {enable}, message);
+        return invokeCheat("SetForceSex", {enable}, message);
+    }
+
+    bool forceNpcSex(bool mutualAffection, std::string &message)
+    {
+        return invokeCheat("ForceNpcSex", {mutualAffection}, message);
     }
 
     bool alwaysDay(bool enable, std::string &message)

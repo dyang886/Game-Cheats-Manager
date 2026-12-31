@@ -20,6 +20,10 @@
       <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.UI">
       <HintPath>F:/SteamLibrary/steamapps/common/Mad Island/Mad Island_Data/Managed/UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
