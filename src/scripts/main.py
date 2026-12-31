@@ -63,6 +63,7 @@ class GameCheatsManager(QMainWindow):
         # Links
         self.websiteLink = "https://gamezonelabs.com"
         self.allTrainersLink = "https://gamezonelabs.com/products/gcm/trainers"
+        self.submissionsLink = "https://gamezonelabs.com/products/gcm/submissions"
         self.githubLink = "https://github.com/dyang886/Game-Cheats-Manager"
         self.bilibiliLink = "https://space.bilibili.com/256673766"
 

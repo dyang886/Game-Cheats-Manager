@@ -514,8 +514,17 @@ class TrainerUploadDialog(QDialog):
         self.progressBar.setVisible(False)
         layout.addWidget(self.progressBar)
 
-        # Buttons
+        # Review status link and upload button
         buttonLayout = QHBoxLayout()
+
+        submissionsUrl = self.parent().submissionsLink
+        submissionsLabel = self.hint_label(
+            f'{tr("You can check the review status here:")}<br>'
+            f'<a href="{submissionsUrl}" style="text-decoration: none; color: #305CDE;">{submissionsUrl}</a>'
+        )
+        submissionsLabel.setTextFormat(Qt.TextFormat.RichText)
+        submissionsLabel.setOpenExternalLinks(True)
+        buttonLayout.addWidget(submissionsLabel)
         buttonLayout.addStretch()
 
         self.uploadButton = CustomButton(tr("Upload"))

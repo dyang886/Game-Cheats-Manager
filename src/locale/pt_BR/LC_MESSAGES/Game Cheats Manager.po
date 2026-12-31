@@ -533,6 +533,9 @@ msgstr "Certifique-se de que o trainer que você está enviando foi testado e é
 msgid "Beyond trainers, you can upload other types of files, such as mods, tools, guides, or any other game-related resources. Please ensure instructions are provided for how to use them."
 msgstr "Além de trainers, você pode enviar outros tipos de arquivos, como mods, ferramentas, guias ou outros recursos relacionados a jogos. Inclua instruções de uso."
 
+msgid "You can check the review status here:"
+msgstr "Você pode acompanhar o status da análise aqui:"
+
 msgid "Upload"
 msgstr "Enviar"
 

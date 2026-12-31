@@ -23,7 +23,7 @@ except ImportError:
         raise RuntimeError('Request signing is unavailable in this build')
 
 
-APP_VERSION = "2.5.6-beta.5"
+APP_VERSION = "2.5.6-beta.6"
 
 
 def parse_version(version):

@@ -533,6 +533,9 @@ msgstr "Bitte stellen Sie sicher, dass der Trainer, den Sie hochladen möchten, 
 msgid "Beyond trainers, you can upload other types of files, such as mods, tools, guides, or any other game-related resources. Please ensure instructions are provided for how to use them."
 msgstr "Neben Trainern kannst du auch andere Arten von Dateien hochladen, etwa Mods, Tools, Anleitungen oder sonstige spielbezogene Ressourcen. Bitte stelle sicher, dass eine Anleitung zur Verwendung beiliegt."
 
+msgid "You can check the review status here:"
+msgstr "Hier kannst du den Prüfungsstatus einsehen:"
+
 msgid "Upload"
 msgstr "Hochladen"
 

@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -606,7 +607,9 @@ class DownloadBaseThread(QThread):
 
     @staticmethod
     def symbol_replacement(text):
-        return text.replace(': ', ' - ').replace(':', '-').replace("/", "_").replace("?", "")
+        """A name as a folder name: what Windows refuses in one is replaced or dropped."""
+        text = text.replace(': ', ' - ').replace(':', '-').replace("/", "_")
+        return re.sub(r'[\\*?"<>|]', "", text)
 
     @staticmethod
     def find_best_trainer_match(target_name, target_language, threshold=85):

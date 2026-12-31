@@ -533,6 +533,9 @@ msgstr "請確保您上傳的修改器已經過測試，安全且可正常使用
 msgid "Beyond trainers, you can upload other types of files, such as mods, tools, guides, or any other game-related resources. Please ensure instructions are provided for how to use them."
 msgstr "除修改器外，您還可以上傳其他類型的檔案，例如模組、工具、攻略或任何其他與遊戲相關的資源。請確保附上相應的使用說明。"
 
+msgid "You can check the review status here:"
+msgstr "您可以在此查看審核進度："
+
 msgid "Upload"
 msgstr "上傳"
 

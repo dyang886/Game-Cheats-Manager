@@ -533,6 +533,9 @@ msgstr "Please make sure the trainer you are about to upload is tested to be saf
 msgid "Beyond trainers, you can upload other types of files, such as mods, tools, guides, or any other game-related resources. Please ensure instructions are provided for how to use them."
 msgstr "Beyond trainers, you can upload other types of files, such as mods, tools, guides, or any other game-related resources. Please ensure instructions are provided for how to use them."
 
+msgid "You can check the review status here:"
+msgstr "You can check the review status here:"
+
 msgid "Upload"
 msgstr "Upload"
 
