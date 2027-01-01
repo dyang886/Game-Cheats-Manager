@@ -4,7 +4,7 @@
     python -I scripts/trainer_making/il2cpp/disasm.py <GameAssembly.dll> <names> --xref <name or rva> ...
 
 <names> is what the game was dumped with:
-- Il2CppDumper's script.json; or
+- the script.json of Il2CppDumper or live_names.py; or
 - Cpp2IL's DiffableCs folder, for metadata Il2CppDumper refuses (v39, Unity 6000.3 and later). The
   method addresses come from it; type infos, string literals, MethodInfos and field references are
   read from global-metadata.dat beside the DLL and from the DLL itself. The first run reads

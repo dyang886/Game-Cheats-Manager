@@ -2,9 +2,12 @@
 // The il2cpp API exports are obfuscated and metadata-touching calls fail off-thread,
 // so we resolve everything by direct memory reads of the live runtime structures.
 //
+// It relies on the struct layout below and on plaintext names, and on nothing that belongs to one
+// build: no export name, address or assembly name.
+//
 // Verified on Unity 2021.3.45f2 / il2cpp metadata v29 (x64):
-//   Il2CppImage : name@0x00, nameNoExt@0x08, assembly@0x10, typeCount@0x20(u32), stride 0x48
-//   Il2CppClass : image@0x00, name@0x10, namespace@0x18, parent@0x58, fields@0x80,
+//   Il2CppImage : name@0x00, nameNoExt@0x08, stride 0x48
+//   Il2CppClass : image@0x00, name@0x10, namespace@0x18, parent@0x58, itself@0x78, fields@0x80,
 //                 methods@0x98, method_count@0x11C(u16), field_count@0x120(u16)
 //   MethodInfo  : methodPointer@0x00, name@0x18, klass@0x20, parameters_count@0x52(u8)
 //   FieldInfo   : name@0x00, type@0x08, parent@0x10, offset@0x18(u32), stride 0x20
@@ -17,21 +20,21 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <utility>
 
 namespace MemRes
 {
     // ---- struct offsets ----
-    constexpr uintptr_t IMG_NAME = 0x00, IMG_NAMENOEXT = 0x08, IMG_TYPECOUNT = 0x20, IMG_STRIDE = 0x48;
+    constexpr uintptr_t IMG_NAME = 0x00, IMG_NAMENOEXT = 0x08, IMG_STRIDE = 0x48;
     constexpr uintptr_t CLS_IMAGE = 0x00, CLS_NAME = 0x10, CLS_NS = 0x18, CLS_PARENT = 0x58,
-                        CLS_FIELDS = 0x80, CLS_METHODS = 0x98, CLS_STATIC_FIELDS = 0xB8,
+                        CLS_SELF = 0x78, CLS_FIELDS = 0x80, CLS_METHODS = 0x98, CLS_STATIC_FIELDS = 0xB8,
                         CLS_METHOD_COUNT = 0x11C, CLS_FIELD_COUNT = 0x120;
     constexpr uintptr_t MI_PTR = 0x00, MI_NAME = 0x18, MI_KLASS = 0x20, MI_PARAMS = 0x30, MI_PARAMCOUNT = 0x52;
     constexpr uintptr_t FI_NAME = 0x00, FI_OFFSET = 0x18, FI_STRIDE = 0x20;
     constexpr int IL2CPP_TYPE_I4 = 0x08; // Il2CppTypeEnum
 
     inline uintptr_t g_gaBase = 0, g_gaEnd = 0;
-    inline void *g_asmImage = nullptr;            // primary (Assembly-CSharp)
-    inline std::vector<void *> g_images;          // game images scanned for classes
+    inline std::vector<std::pair<uintptr_t, std::string>> g_images; // every loaded image, in address order
     // full key "namespace|name" -> klass ; also bare "name" -> klass (first wins)
     inline std::unordered_map<std::string, void *> g_classes;
 
@@ -53,10 +56,10 @@ namespace MemRes
 
     inline bool IsPlainName(const char *s, int maxLen = 200)
     {
-        if (!Readable(s, 1) || !*s) return false;
         for (int i = 0; i < maxLen; ++i)
         {
-            if (!Readable(s + i, 1)) return false;
+            // one query covers the rest of the page the character is on
+            if ((i == 0 || ((uintptr_t)(s + i) & 0xfff) == 0) && !Readable(s + i, 1)) return false;
             unsigned char c = (unsigned char)s[i];
             if (c == 0) return i > 0;
             if (c < 0x20 || c > 0x7e) return false;
@@ -80,146 +83,44 @@ namespace MemRes
         return true;
     }
 
-    // scan committed private memory for an 8-byte value; invoke cb(addressOfMatch)
-    template <class Cb>
-    inline void ScanQword(uint64_t needle, Cb cb)
+    // The name of the image at img ("Assembly-CSharp.dll"), or null when there is no image there.
+    inline const char *ImageName(uintptr_t img)
     {
-        SYSTEM_INFO si{}; GetSystemInfo(&si);
-        uintptr_t a = (uintptr_t)si.lpMinimumApplicationAddress, maxA = (uintptr_t)si.lpMaximumApplicationAddress;
-        std::vector<uint8_t> buf(4 * 1024 * 1024 + 8);
-        HANDLE proc = GetCurrentProcess();
-        while (a < maxA)
-        {
-            MEMORY_BASIC_INFORMATION mbi{};
-            if (!VirtualQuery((void *)a, &mbi, sizeof(mbi))) break;
-            uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-            DWORD pr = mbi.Protect & 0xff;
-            bool ok = mbi.State == MEM_COMMIT && mbi.Type != MEM_IMAGE && !(mbi.Protect & PAGE_GUARD) &&
-                      (pr == PAGE_READWRITE || pr == PAGE_READONLY || pr == PAGE_WRITECOPY);
-            if (ok)
-            {
-                uintptr_t base = (uintptr_t)mbi.BaseAddress; size_t rem = mbi.RegionSize, off = 0;
-                while (rem >= 8)
-                {
-                    size_t toRead = rem < buf.size() - 8 ? rem : buf.size() - 8;
-                    SIZE_T got = 0;
-                    if (ReadProcessMemory(proc, (void *)(base + off), buf.data(), toRead, &got) && got >= 8)
-                        for (size_t i = 0; i + 8 <= got; i += 8)
-                        {
-                            uint64_t v; std::memcpy(&v, buf.data() + i, 8);
-                            if (v == needle) cb(base + off + i);
-                        }
-                    if (got < toRead) break;
-                    off += toRead; rem -= toRead;
-                }
-            }
-            if (next <= a) break;
-            a = next;
-        }
+        if (!Readable((void *)img, IMG_STRIDE)) return nullptr;
+        const char *name = (const char *)Ptr(img + IMG_NAME), *noExt = (const char *)Ptr(img + IMG_NAMENOEXT);
+        if (!IsPlainName(name) || !IsPlainName(noExt)) return nullptr;
+        const size_t n = std::strlen(noExt);
+        if (std::strncmp(name, noExt, n) != 0) return nullptr;
+        return name[n] == 0 || std::strcmp(name + n, ".dll") == 0 ? name : nullptr;
     }
 
-    // Fast path: il2cpp_get_corlib is exported (renamed). Calling it returns the corlib
-    // Il2CppImage* (a plain global) and works even off-thread. Images are a contiguous
-    // array (stride 0x48) with plaintext names; walk to find Assembly-CSharp.
-    // The export name is build-specific; the string-scan fallback covers updates.
-    inline void *TryCorlibWalk(const char *corlibExport, const char *targetDll = "Assembly-CSharp.dll")
+    // All images sit in one array, and GameAssembly.dll's globals point into it (the table itself,
+    // and the corlib image). Finds such a global, then walks the array both ways.
+    inline bool FindImages()
     {
-        HMODULE ga = GetModuleHandleA("GameAssembly.dll");
-        if (!ga) return nullptr;
-        auto fn = (void *(*)())GetProcAddress(ga, corlibExport);
-        if (!fn) return nullptr;
-        void *corlib = fn(); // get_corlib just returns a global; safe to call
-        if (!Readable(corlib, IMG_STRIDE)) return nullptr;
-        const char *cn = (const char *)Read<void *>((uintptr_t)corlib + IMG_NAME);
-        if (!IsPlainName(cn)) return nullptr; // sanity: corlib has a plaintext name
-        for (int k = -80; k < 300; ++k)
+        g_images.clear();
+        const auto *dos = (const IMAGE_DOS_HEADER *)g_gaBase;
+        const auto *nt = (const IMAGE_NT_HEADERS *)(g_gaBase + dos->e_lfanew);
+        const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+        for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i)
         {
-            void *img = (void *)((uintptr_t)corlib + (intptr_t)k * IMG_STRIDE);
-            if (!Readable(img, IMG_STRIDE)) continue;
-            const char *in = (const char *)Read<void *>((uintptr_t)img + IMG_NAME);
-            if (IsPlainName(in) && std::strcmp(in, targetDll) == 0) return img;
-        }
-        return nullptr;
-    }
+            if (!(sec[i].Characteristics & IMAGE_SCN_MEM_WRITE)) continue;
+            const uintptr_t begin = g_gaBase + sec[i].VirtualAddress, end = begin + sec[i].Misc.VirtualSize;
+            for (uintptr_t at = begin; at + 8 <= end; at += 8)
+            {
+                if ((at == begin || (at & 0xfff) == 0) && !Readable((void *)at, 8)) { at = (at | 0xfff) - 7; continue; }
+                const uintptr_t v = *(const uintptr_t *)at;
+                if (v < 0x10000 || (v & 7) || (v >= g_gaBase && v < g_gaEnd) || !ImageName(v)) continue;
 
-    // find the Assembly-CSharp Il2CppImage by locating its plaintext name then the struct
-    inline void *FindAssemblyImage(const char *dllName = "Assembly-CSharp.dll", const char *noExt = "Assembly-CSharp")
-    {
-        // locate the name string (collect several candidates)
-        std::vector<uintptr_t> strHits;
-        size_t nlen = std::strlen(dllName) + 1;
-        {
-            SYSTEM_INFO si{}; GetSystemInfo(&si);
-            uintptr_t a = (uintptr_t)si.lpMinimumApplicationAddress, maxA = (uintptr_t)si.lpMaximumApplicationAddress;
-            std::vector<uint8_t> buf(4 * 1024 * 1024 + 64); HANDLE proc = GetCurrentProcess();
-            while (a < maxA && strHits.size() < 64)
-            {
-                MEMORY_BASIC_INFORMATION mbi{};
-                if (!VirtualQuery((void *)a, &mbi, sizeof(mbi))) break;
-                uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-                DWORD pr = mbi.Protect & 0xff;
-                if (mbi.State == MEM_COMMIT && mbi.Type != MEM_IMAGE && !(mbi.Protect & PAGE_GUARD) &&
-                    (pr == PAGE_READONLY || pr == PAGE_READWRITE || pr == PAGE_WRITECOPY))
-                {
-                    uintptr_t base = (uintptr_t)mbi.BaseAddress; size_t rem = mbi.RegionSize, off = 0;
-                    while (rem >= nlen)
-                    {
-                        size_t toRead = rem < buf.size() - 64 ? rem : buf.size() - 64;
-                        SIZE_T got = 0;
-                        if (ReadProcessMemory(proc, (void *)(base + off), buf.data(), toRead, &got) && got >= nlen)
-                            for (size_t i = 0; i + nlen <= got; ++i)
-                                if (buf[i] == (uint8_t)dllName[0] && std::memcmp(buf.data() + i, dllName, nlen) == 0)
-                                    strHits.push_back(base + off + i);
-                        if (got < toRead) break;
-                        off += toRead; rem -= toRead;
-                    }
-                }
-                if (next <= a) break;
-                a = next;
+                uintptr_t first = v;
+                while (ImageName(first - IMG_STRIDE)) first -= IMG_STRIDE;
+                for (uintptr_t img = first; const char *name = ImageName(img); img += IMG_STRIDE)
+                    g_images.emplace_back(img, name);
+                if (g_images.size() > 1) return true;
+                g_images.clear();
             }
         }
-        if (strHits.empty()) return nullptr;
-        // single pass: a qword equal to any string-hit, whose nameNoExt validates, is the image
-        void *found = nullptr;
-        SYSTEM_INFO si{}; GetSystemInfo(&si);
-        uintptr_t a = (uintptr_t)si.lpMinimumApplicationAddress, maxA = (uintptr_t)si.lpMaximumApplicationAddress;
-        std::vector<uint8_t> buf(4 * 1024 * 1024 + 8); HANDLE proc = GetCurrentProcess();
-        while (a < maxA && !found)
-        {
-            MEMORY_BASIC_INFORMATION mbi{};
-            if (!VirtualQuery((void *)a, &mbi, sizeof(mbi))) break;
-            uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-            DWORD pr = mbi.Protect & 0xff;
-            if (mbi.State == MEM_COMMIT && mbi.Type != MEM_IMAGE && !(mbi.Protect & PAGE_GUARD) &&
-                (pr == PAGE_READWRITE || pr == PAGE_READONLY || pr == PAGE_WRITECOPY))
-            {
-                uintptr_t base = (uintptr_t)mbi.BaseAddress; size_t rem = mbi.RegionSize, off = 0;
-                while (rem >= 8 && !found)
-                {
-                    size_t toRead = rem < buf.size() - 8 ? rem : buf.size() - 8;
-                    SIZE_T got = 0;
-                    if (ReadProcessMemory(proc, (void *)(base + off), buf.data(), toRead, &got) && got >= 8)
-                        for (size_t i = 0; i + 8 <= got; i += 8)
-                        {
-                            uint64_t v; std::memcpy(&v, buf.data() + i, 8);
-                            for (uintptr_t s : strHits)
-                                if (v == (uint64_t)s)
-                                {
-                                    uintptr_t img = base + off + i;
-                                    const char *ne = (const char *)Read<void *>(img + IMG_NAMENOEXT);
-                                    if (IsPlainName(ne) && std::strcmp(ne, noExt) == 0) { found = (void *)img; }
-                                    break;
-                                }
-                            if (found) break;
-                        }
-                    if (got < toRead) break;
-                    off += toRead; rem -= toRead;
-                }
-            }
-            if (next <= a) break;
-            a = next;
-        }
-        return found;
+        return false;
     }
 
     inline std::string Key(const char *ns, const char *name)
@@ -227,44 +128,63 @@ namespace MemRes
         return std::string(ns ? ns : "") + "|" + (name ? name : "");
     }
 
-    // scan for all classes whose image == one of g_images; populate g_classes
+    // Every class starts with the pointer to its image, so one pass over the heap for pointers into
+    // the image array finds them all. All images are taken, not just the game's scripts: the game
+    // moves its own classes between assemblies (version 1.1 moved UpdateLoopHandler and eint from
+    // Assembly-CSharp to DLCE.Core).
     inline int BuildClassMap()
     {
         g_classes.clear();
-        int count = 0;
-        for (void *image : g_images)
+        const uintptr_t lo = g_images.front().first, hi = g_images.back().first;
+        std::vector<uintptr_t> game, other; // the game's scripts go in first, so they win a bare name
+
+        SYSTEM_INFO si{}; GetSystemInfo(&si);
+        uintptr_t a = (uintptr_t)si.lpMinimumApplicationAddress, maxA = (uintptr_t)si.lpMaximumApplicationAddress;
+        std::vector<uint64_t> buf(4 * 1024 * 1024 / 8);
+        while (a < maxA)
         {
-            if (!image) continue;
-            ScanQword((uint64_t)(uintptr_t)image, [&](uintptr_t at) {
-                // 'at' is where the image ptr sits; klass = at (image is field 0)
-                uintptr_t klass = at;
-                const char *name = (const char *)Read<void *>(klass + CLS_NAME);
-                const char *ns = (const char *)Read<void *>(klass + CLS_NS);
-                if (!IsPlainName(name)) return;
-                std::string nsS = IsPlainName(ns) ? ns : "";
-                g_classes.emplace(Key(nsS.c_str(), name), (void *)klass); // first writer wins
-                g_classes.emplace(Key("", name), (void *)klass);          // bare-name fallback
-                ++count;
-            });
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (!VirtualQuery((void *)a, &mbi, sizeof(mbi))) break;
+            const uintptr_t base = (uintptr_t)mbi.BaseAddress, next = base + mbi.RegionSize;
+            const DWORD pr = mbi.Protect & 0xff;
+            if (mbi.State == MEM_COMMIT && mbi.Type != MEM_IMAGE && !(mbi.Protect & PAGE_GUARD) &&
+                (pr == PAGE_READWRITE || pr == PAGE_READONLY || pr == PAGE_WRITECOPY))
+                for (uintptr_t at = base; at < next; at += buf.size() * 8)
+                {
+                    const size_t want = next - at < buf.size() * 8 ? next - at : buf.size() * 8;
+                    SIZE_T got = 0;
+                    if (!ReadProcessMemory(GetCurrentProcess(), (void *)at, buf.data(), want, &got)) break;
+                    for (size_t i = 0; i < got / 8; ++i)
+                    {
+                        const uint64_t v = buf[i];
+                        if (v < lo || v > hi || (v - lo) % IMG_STRIDE) continue;
+                        const uintptr_t klass = at + i * 8;
+                        if ((uintptr_t)Ptr(klass + CLS_SELF) != klass) continue; // a class points at itself
+                        const bool script = g_images[(v - lo) / IMG_STRIDE].second.rfind("Assembly-CSharp", 0) == 0;
+                        (script ? game : other).push_back(klass);
+                    }
+                }
+            if (next <= a) break;
+            a = next;
         }
+
+        int count = 0;
+        for (const auto *found : {&game, &other})
+            for (uintptr_t klass : *found)
+            {
+                const char *name = (const char *)Ptr(klass + CLS_NAME);
+                const char *ns = (const char *)Ptr(klass + CLS_NS);
+                if (!IsPlainName(name)) continue;
+                g_classes.emplace(Key(IsPlainName(ns) ? ns : "", name), (void *)klass); // first writer wins
+                g_classes.emplace(Key("", name), (void *)klass);                        // bare-name fallback
+                ++count;
+            }
         return count;
     }
 
-    // corlibExport: build-specific renamed il2cpp_get_corlib (fast path); may be null.
-    // Scans both Assembly-CSharp.dll and Assembly-CSharp-firstpass.dll (eint lives in firstpass).
-    inline bool Init(const char *corlibExport = "VvVyBTZChtV")
+    inline bool Init()
     {
-        if (!InitModuleRange()) return false;
-        g_images.clear();
-        void *a = corlibExport ? TryCorlibWalk(corlibExport, "Assembly-CSharp.dll") : nullptr;
-        if (!a) a = FindAssemblyImage("Assembly-CSharp.dll", "Assembly-CSharp");
-        void *b = corlibExport ? TryCorlibWalk(corlibExport, "Assembly-CSharp-firstpass.dll") : nullptr;
-        if (!b) b = FindAssemblyImage("Assembly-CSharp-firstpass.dll", "Assembly-CSharp-firstpass");
-        g_asmImage = a;
-        if (a) g_images.push_back(a);
-        if (b) g_images.push_back(b);
-        if (g_images.empty()) return false;
-        return BuildClassMap() > 0;
+        return InitModuleRange() && FindImages() && BuildClassMap() > 0;
     }
 
     // Singleton instance from a static field: scan the static_fields of the class AND its

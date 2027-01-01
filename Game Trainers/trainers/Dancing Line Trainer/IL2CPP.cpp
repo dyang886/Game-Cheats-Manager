@@ -7,8 +7,8 @@
 // thread. So we do NOT use the il2cpp API at all.
 //
 // Instead we resolve everything by reading the live runtime structures directly
-// (see mem_resolver.h): scan the heap for Il2CppClass structs anchored on the
-// Assembly-CSharp image pointer, then read methods/fields straight from the structs.
+// (see mem_resolver.h): scan the heap for Il2CppClass structs, which start with a pointer
+// into the image array, then read methods/fields straight from the structs.
 // Class and method names are plaintext in the live structures.
 //
 // All game methods are CALLED from inside MinHook detours, which run on the game's
@@ -45,6 +45,7 @@ namespace N
     const char *LEVEL_TRIG = "DancingLine.Level.Triggers";
     const char *MUSIC = "DancingLine.Musicial";
     const char *CUSTOM = "DancingLine.Character.Customization";
+    const char *CUSTOM_UI = "DancingLine.Character.Customization.UI";
     const char *STORE = "DancingLine.UI.Store";
     const char *GLOBAL = "";
     const char *LEVEL_THELINE = "Levels.Level_TheLine";
@@ -54,9 +55,8 @@ namespace N
 // Method signatures (il2cpp passes a hidden trailing const MethodInfo*)
 // =============================================================
 
-// ACTk "eint" (DancingLine.Security.eint, in Assembly-CSharp-firstpass). Oversized to 16
-// bytes to safely cover the real struct; on Win x64 any non-1/2/4/8 size uses the same ABI
-// (sret return, by-ref param), so the exact size only needs to be <= this.
+// ACTk "eint" (DancingLine.Security.eint), 16 bytes. On Win x64 any non-1/2/4/8 size uses the
+// same ABI (sret return, by-ref param), so the exact size only needs to be <= this.
 struct EInt { int32_t a, b, c, d; };
 typedef EInt (*IntToEInt_t)(int value, const void *method);              // eint.op_Implicit(int)
 typedef void (*SetCoinsEInt_t)(void *inst, EInt value, const void *method); // CoinsController.set_Coins(eint)
@@ -72,6 +72,7 @@ typedef void *(*GetPtrInst_t)(void *inst, const void *method);
 typedef void (*StaticVoid_t)(const void *method);
 typedef bool (*StaticBool_t)(const void *method);
 typedef int (*StaticGetInt_t)(const void *method);
+typedef void *(*StaticGetPtr_t)(const void *method);
 typedef void (*StaticSetInt_t)(int v, const void *method);
 // hooks
 typedef void (*OnUpdate_t)(void *inst, float a, float b, float c, const void *method);
@@ -368,8 +369,10 @@ static void ApplyPerfectStats(void *klass, void *level)
         As<IntInst_t>(m)(level, crowns, m.mi);
     if (Method m = Resolve(N::LEVEL, "LevelBase", "set_DiamontsCollected", 1))
         As<IntInst_t>(m)(level, diamonds, m.mi);
-    // IsPerfectReachedBefore has no setter since the 2026-11-28 build: the level's progress save
-    // records a perfect run from get_IsPerfectOnCurrentRun, which the perfect hooks answer true.
+    // The game's own get_IsPerfectOnCurrentRun also records the perfect run in the level's saved
+    // data. The hook on it only answers true, so that is done here. Not every build has the setter.
+    if (Method m = Resolve(N::LEVEL, "LevelBase", "set_IsPerfectReachedBefore", 1))
+        As<BoolInst_t>(m)(level, true, m.mi);
 
     int diamondsOff = MemRes::FindFieldOffset(klass, "_currentDiamontsCollected");
     if (diamondsOff >= 0)
@@ -398,6 +401,12 @@ static bool LevelIsPlaying(void *level)
     return m && As<GetBoolInst_t>(m)(level, m.mi);
 }
 
+static bool LevelFlag(void *level, const char *getter)
+{
+    Method m = Resolve(N::LEVEL, "LevelBase", getter, 0);
+    return m && As<GetBoolInst_t>(m)(level, m.mi);
+}
+
 // True only when `level` is the on-screen, playable level — i.e. the "ready / tap to play"
 // pre-level state or the line-moving in-level state. False on the menu, store, level-select,
 // and the post-run results screen. What a finish checks as it runs, and again on every frame it
@@ -406,18 +415,16 @@ static bool LevelIsActiveContext(void *level)
 {
     if (!level)
         return false;
-    // A completed run is the results screen, not an active level.
-    if (Method m = Resolve(N::LEVEL, "LevelBase", "get_IsRunCompleted", 0))
-        if (As<GetBoolInst_t>(m)(level, m.mi))
-            return false;
-    // Line moving -> definitely in-level.
+    const bool completed = LevelFlag(level, "get_IsRunCompleted");
     if (LevelIsPlaying(level))
-        return true;
+        return !completed;
     // Not playing yet: only "ready" if the level scene is actually loaded (resources up).
     // At the menu / level-select the previous level's resources are unloaded, so this is false.
-    if (Method m = Resolve(N::LEVEL, "LevelBase", "get_AreResourcesLoaded", 0))
-        return As<GetBoolInst_t>(m)(level, m.mi);
-    return false;
+    if (!LevelFlag(level, "get_AreResourcesLoaded"))
+        return false;
+    // A completed run is the results screen, until the level is set up again for a replay. The game
+    // clears the completed flag only once the replay's line moves.
+    return !completed || LevelFlag(level, "get_IsInited");
 }
 
 static bool InLevel(void *level)
@@ -437,9 +444,9 @@ static void FinishLevel(void *level)
 
     if (Method m = Resolve(N::LEVEL, "LevelBase", "Reached100", 0))
         As<VoidInst_t>(m)(level, m.mi);
-    // CompleteLevel schedules the rest itself: since the 2026-11-28 build (which dropped
-    // ShowLevelAfterCompleted) it Invokes ExitLevel after the level's delay, which records the
-    // result and opens the results panel. The perfect hooks stay on for this level until then.
+    // CompleteLevel schedules the rest itself: it Invokes ExitLevel after the level's delay, which
+    // records the result and opens the results panel. The perfect hooks stay on until the level's
+    // next run starts.
     if (Method m = Resolve(N::LEVEL, "LevelBase", "CompleteLevel", 0))
         As<VoidInst_t>(m)(level, m.mi);
     ApplyPerfectStats(klass, level);
@@ -558,6 +565,21 @@ static bool RefreshStoreTab(const char *className)
     return true;
 }
 
+// Show the unlocks in the skins page (the SKIN button), whose tabs list only what is owned. A tab
+// lists it again when it is shown, so this is for the one already on screen. The game's function
+// throws in a tab that was never shown, which has no buttons yet.
+static void RefreshSkinsPage(const char *className)
+{
+    Method instance = Resolve(N::CUSTOM_UI, className, "get_Instance", 0);
+    Method refresh = Resolve(N::CUSTOM_UI, className, "RefreshUnlockedItems", 0);
+    const int shown = MemRes::FindFieldOffset(MemRes::GetClass(N::CUSTOM_UI, className), "shown");
+    if (!instance || !refresh || shown < 0)
+        return;
+    void *tab = As<StaticGetPtr_t>(instance)(instance.mi);
+    if (tab && *((const bool *)tab + shown))
+        As<VoidInst_t>(refresh)(tab, refresh.mi);
+}
+
 static std::string ApplyUnlock()
 {
     // Hats (OrnamentController.setHaveActReward, static) apply immediately, once.
@@ -574,6 +596,8 @@ static std::string ApplyUnlock()
     g_unlockApplied = true;               // make each tab refresh itself when next shown
     RefreshStoreTab("StorePanelTabSkin"); // refresh the currently-visible tab now
     RefreshStoreTab("StorePanelTabHats");
+    RefreshSkinsPage("CharactersBarSkinTab");
+    RefreshSkinsPage("CharactersBarHatTab");
     gcm::Log() << "[+] Unlock applied. skins changed=" << skins << " hatsDone=" << g_hatsDone;
     return gcm::kOk;
 }
@@ -608,6 +632,9 @@ static void Detour_LevelOnUpdate(void *inst, float a, float b, float c, const vo
 {
     if (inst)
         g_level = inst;
+    // the forced perfect result is for the run that was finished, not for the next one of the level
+    if (g_forcePerfect && !g_finishing && inst == g_perfectLevel && !LevelFlag(inst, "get_IsRunCompleted"))
+        g_forcePerfect = false;
     if (o_LevelOnUpdate)
         o_LevelOnUpdate(inst, a, b, c, method);
     Pump();
@@ -757,13 +784,13 @@ static bool Initialize(std::string &error)
         if (!GetModuleHandleA("GameAssembly.dll"))
             error = "GameAssembly.dll is not loaded in the game.";
         else if (MemRes::g_images.empty())
-            error = "Could not find the Assembly-CSharp image in the game's memory.";
+            error = "Could not find the game's assemblies in its memory.";
         else
-            error = "Could not find any Assembly-CSharp class in the game's memory.";
+            error = "Could not find the game's classes in its memory.";
         gcm::Log() << "[!] MemRes::Init failed: " << error;
         return false;
     }
-    gcm::Log() << "[+] Resolver ready. classes=" << MemRes::g_classes.size();
+    gcm::Log() << "[+] Resolver ready. images=" << MemRes::g_images.size() << " classes=" << MemRes::g_classes.size();
 
     const MH_STATUS status = MH_Initialize();
     if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
@@ -878,7 +905,7 @@ static bool CheckFinishLevel(std::string &error)
 
     std::string missing;
     const char *levelMethods[] = {"get_IsRunCompleted", "get_IsPlaying", "get_AreResourcesLoaded",
-                                  "Reached100", "CompleteLevel"};
+                                  "get_IsInited", "Reached100", "CompleteLevel"};
     for (const char *name : levelMethods)
         Need(missing, N::LEVEL, "LevelBase", name, 0);
     const char *statSetters[] = {"StarReached", "set_StarsCollected", "set_DiamontsCollected"};
